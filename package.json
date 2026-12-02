@@ -1,6 +1,6 @@
 {
   "name": "billingsoftwere-pos",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Zoho POS Style Windows Billing & Inventory Software",
   "main": "main.js",
   "scripts": {
