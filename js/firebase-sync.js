@@ -1,0 +1,287 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+import {
+  getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential,
+  setPersistence, browserLocalPersistence, onAuthStateChanged, signOut
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+import {
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
+  doc, setDoc, collection, onSnapshot
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDwYNvheUOdEnLgyjvsqhKj-uIyOR_GRGM",
+  authDomain: "billingsoftwere.firebaseapp.com",
+  projectId: "billingsoftwere",
+  storageBucket: "billingsoftwere.firebasestorage.app",
+  messagingSenderId: "258962803184",
+  appId: "1:258962803184:web:8eb7c534e0165bcc0a3535"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+setPersistence(auth, browserLocalPersistence).catch(() => {});
+
+const db = initializeFirestore(app, {
+  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+});
+
+const SYNCED_COLLECTIONS = [
+  'items', 'customers', 'salesOrders', 'invoices', 'customerPayments',
+  'returns', 'creditNotes', 'adjustments', 'vendors', 'purchaseOrders',
+  'purchaseReceives', 'bills', 'paymentsMade', 'vendorCredits', 'sessions', 'packages'
+];
+
+let unsubscribers = [];
+
+function clearListeners() {
+  unsubscribers.forEach(u => { try { u(); } catch (_) {} });
+  unsubscribers = [];
+}
+
+// Per-record sync: each invoice, item, customer, vendor, etc. is its own Firestore document
+// Eliminates the 1MB module document limit and prevents multi-counter overwrite loss.
+window.fbBridge = {
+  async signInGoogle() {
+    await setPersistence(auth, browserLocalPersistence);
+    if (window.posAPI?.googleSignIn) {
+      const { idToken } = await window.posAPI.googleSignIn();
+      return signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+    }
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    return signInWithPopup(auth, provider);
+  },
+
+  async signOutUser() {
+    clearListeners();
+    return signOut(auth);
+  },
+
+  async syncRecords(uid, stateObj, dirtySet, clientId) {
+    const writes = [];
+    // If dirtySet is empty (e.g. Force Sync), push settings + recent records
+    const pushAll = dirtySet.size === 0;
+
+    if (pushAll || dirtySet.has('settings:main')) {
+      const safeStore = Object.assign({}, stateObj.store);
+      delete safeStore.gstApiKey;
+      writes.push(
+        setDoc(doc(db, "stores", uid, "meta", "settings"), {
+          store: safeStore,
+          priceLists: stateObj.priceLists,
+          compositeItems: stateObj.compositeItems,
+          _clientId: clientId,
+          _updatedAt: Date.now()
+        }, { merge: true })
+      );
+    }
+
+    SYNCED_COLLECTIONS.forEach(colName => {
+      const arr = stateObj[colName] || [];
+      arr.forEach(rec => {
+        if (!rec || !rec.id || (colName === 'customers' && rec.id === 'c0')) return;
+        const key = `${colName}:${rec.id}`;
+        if (pushAll || dirtySet.has(key)) {
+          rec._updatedAt = Date.now();
+          rec._clientId = clientId;
+          writes.push(
+            setDoc(doc(db, "stores", uid, colName, String(rec.id)), rec, { merge: true })
+          );
+        }
+      });
+    });
+
+    if (writes.length) await Promise.all(writes);
+  },
+
+  subscribeStore(uid, onUpdate) {
+    clearListeners();
+
+    // 1. Subscribe to store settings/meta
+    const unsubMeta = onSnapshot(doc(db, "stores", uid, "meta", "settings"), { includeMetadataChanges: true }, (snap) => {
+      if (snap.exists()) {
+        onUpdate('settings', [snap.data()], {
+          hasPendingWrites: snap.metadata.hasPendingWrites,
+          fromCache: snap.metadata.fromCache
+        });
+      }
+    }, (err) => {
+      if (err.code === 'permission-denied') {
+        cloudAuthVerified = false;
+        refreshSyncBadge();
+        toast('Cloud session expired — please sign in again in Preferences', 'err');
+      }
+    });
+    unsubscribers.push(unsubMeta);
+
+    // 2. Subscribe per collection so each record merges by ID & timestamp
+    SYNCED_COLLECTIONS.forEach(colName => {
+      const u = onSnapshot(collection(db, "stores", uid, colName), { includeMetadataChanges: true }, (snap) => {
+        const docs = snap.docs.map(d => d.data());
+        onUpdate(colName, docs, {
+          hasPendingWrites: snap.metadata.hasPendingWrites,
+          fromCache: snap.metadata.fromCache
+        });
+      });
+      unsubscribers.push(u);
+    });
+  }
+};
+
+function mergeRemoteRecords(colName, remoteDocs) {
+  if (colName === 'settings') {
+    const data = remoteDocs[0];
+    if (!data || data._clientId === CLIENT_ID) return false;
+    if (data.store) {
+      delete data.store.gstApiKey;
+      st.store = Object.assign(st.store, data.store);
+    }
+    if (Array.isArray(data.priceLists)) st.priceLists = data.priceLists;
+    if (Array.isArray(data.compositeItems)) st.compositeItems = data.compositeItems;
+    return true;
+  }
+
+  let changed = false;
+  const localArr = st[colName] || [];
+  remoteDocs.forEach(rDoc => {
+    if (!rDoc || !rDoc.id || rDoc._clientId === CLIENT_ID) return;
+    const idx = localArr.findIndex(x => x.id === rDoc.id);
+    if (idx === -1) {
+      localArr.unshift(rDoc);
+      changed = true;
+    } else {
+      const localTs = localArr[idx]._updatedAt || 0;
+      const remoteTs = rDoc._updatedAt || 0;
+      if (remoteTs > localTs) {
+        // Record conflict if local copy was modified within 5 seconds of remote edit
+        if (Math.abs(remoteTs - localTs) < 5000 && localArr[idx]._clientId !== rDoc._clientId) {
+          st.conflicts.unshift({
+            id: genDocId('CNF-'),
+            time: new Date().toLocaleTimeString(),
+            collection: colName,
+            recordId: rDoc.id,
+            detail: `Concurrent update merged from another counter`
+          });
+        }
+        localArr[idx] = rDoc;
+        changed = true;
+      }
+    }
+  });
+  st[colName] = localArr;
+  return changed;
+}
+
+window.hydrateUserSession = function(userObj, verified = false) {
+  currentUser = {
+    uid: userObj.uid,
+    email: userObj.email || '',
+    displayName: userObj.displayName || userObj.email || 'Store Owner',
+    photoURL: userObj.photoURL || ''
+  };
+  cloudAuthVerified = verified || !navigator.onLine;
+  try { localStorage.setItem(SAVED_USER_KEY, JSON.stringify(currentUser)); } catch (_) {}
+
+  st = loadLocal(currentUser.uid);
+  if (!st.store.cashier) st.store.cashier = currentUser.displayName;
+
+  document.getElementById('auth-screen').classList.add('hidden');
+  refreshSyncBadge();
+
+  if (!st.store.setupDone) {
+    openFirstTimeSetup();
+  } else {
+    document.getElementById('setup-screen').classList.add('hidden');
+    render();
+    focusScan();
+  }
+
+  window.fbBridge.subscribeStore(currentUser.uid, (colName, docs, meta) => {
+    cloudHasPending = meta.hasPendingWrites;
+    refreshSyncBadge();
+    isApplyingRemote = true;
+    const changed = mergeRemoteRecords(colName, docs);
+    if (changed) {
+      try { localStorage.setItem(localKey(currentUser.uid), JSON.stringify(st)); } catch (_) {}
+      if (st.store.setupDone) {
+        document.getElementById('setup-screen').classList.add('hidden');
+        render();
+      }
+    }
+    isApplyingRemote = false;
+  });
+};
+
+// Instant offline boot from cached profile, followed by silent Firebase Auth verification
+(function bootSavedSession() {
+  try {
+    const cached = JSON.parse(localStorage.getItem(SAVED_USER_KEY) || 'null');
+    if (cached && cached.uid) {
+      window.hydrateUserSession(cached, false);
+    } else {
+      const msg = document.getElementById('auth-status-msg');
+      if (msg) msg.textContent = navigator.onLine ? 'Sign in with Google to continue.' : 'Internet required for first-time Google Sign-In.';
+    }
+  } catch (_) {}
+})();
+
+onAuthStateChanged(auth, (user) => {
+  if (user) {
+    cloudAuthVerified = true;
+    window.hydrateUserSession(user, true);
+    if (dirtyRecords.size > 0) flushDirtyToCloud();
+  } else {
+    cloudAuthVerified = false;
+    const cached = localStorage.getItem(SAVED_USER_KEY);
+    if (!cached) {
+      document.getElementById('auth-screen').classList.remove('hidden');
+      const msg = document.getElementById('auth-status-msg');
+      if (msg) msg.textContent = 'Sign in with Google to continue.';
+    } else {
+      refreshSyncBadge();
+    }
+  }
+});
+
+window.triggerGoogleSignIn = async function() {
+  const msg = document.getElementById('auth-status-msg');
+  const btn = document.getElementById('btn-google-login');
+  if (!navigator.onLine) {
+    if (msg) msg.textContent = 'Connect to internet once to sign in with Google.';
+    return toast('Internet required for Google Sign-In', 'err');
+  }
+  btn.disabled = true;
+  if (msg) msg.textContent = 'Opening Google Sign-In in your browser...';
+  try {
+    const res = await window.fbBridge.signInGoogle();
+    if (res?.user) window.hydrateUserSession(res.user, true);
+  } catch (err) {
+    if (msg) msg.textContent = err.message || 'Sign-in failed';
+    toast('Login failed: ' + err.message, 'err');
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+window.signOutApp = async function() {
+  try { localStorage.removeItem(SAVED_USER_KEY); } catch (_) {}
+  await window.fbBridge.signOutUser();
+  currentUser = null;
+  cloudAuthVerified = false;
+  st = defaultState();
+  document.getElementById('setup-screen').classList.add('hidden');
+  document.getElementById('auth-screen').classList.remove('hidden');
+  document.getElementById('auth-status-msg').textContent = 'Signed out. Sign in with Google to continue.';
+};
+
+window.addEventListener('online', () => {
+  refreshSyncBadge();
+  if (currentUser) {
+    toast('Back online — syncing updates to Firestore...', 'ok');
+    flushDirtyToCloud();
+  }
+});
+window.addEventListener('offline', () => {
+  refreshSyncBadge();
+  toast('Offline mode — all changes saved locally', 'warn');
+});

@@ -39,23 +39,24 @@ if (!gotLock) {
 }
 
 function startLocalAppServer() {
+  const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml" };
   return new Promise((resolve) => {
-    const htmlPath = path.join(__dirname, 'index.html');
-    appServer = http.createServer((_req, res) => {
-      fs.readFile(htmlPath, (err, content) => {
-        if (err) {
-          res.writeHead(500, { 'Content-Type': 'text/plain' });
-          res.end('Failed to load index.html');
-          return;
-        }
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    appServer = http.createServer((req, res) => {
+      const cleanPath = decodeURIComponent((req.url || "/").split("?")[0]);
+      const rel = cleanPath === "/" ? "index.html" : cleanPath.replace(/^\/+/, "");
+      const filePath = path.join(__dirname, rel);
+      if (!filePath.startsWith(__dirname)) { res.writeHead(403); res.end(); return; }
+      fs.readFile(filePath, (err, content) => {
+        if (err) { res.writeHead(404, { "Content-Type": "text/plain" }); res.end("Not found"); return; }
+        const ext = path.extname(filePath).toLowerCase();
+        res.writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream" });
         res.end(content);
       });
     });
-    appServer.on('error', () => {
-      appServer.listen(0, '127.0.0.1', () => resolve(appServer.address().port));
+    appServer.on("error", () => {
+      appServer.listen(0, "127.0.0.1", () => resolve(appServer.address().port));
     });
-    appServer.listen(APP_PORT, '127.0.0.1', () => resolve(APP_PORT));
+    appServer.listen(APP_PORT, "127.0.0.1", () => resolve(APP_PORT));
   });
 }
 

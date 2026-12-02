@@ -1,6 +1,6 @@
 {
   "name": "billingsoftwere-pos",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Zoho POS Style Windows Billing & Inventory Software",
   "main": "main.js",
   "scripts": {
@@ -21,13 +21,24 @@
       "main.js",
       "preload.js",
       "index.html",
-      "package.json",
-      "oauth-config.json"
+      "styles.css",
+      "js/**/*",
+      "package.json"
     ],
     "win": {
       "target": [
-        { "target": "nsis", "arch": ["x64"] },
-        { "target": "portable", "arch": ["x64"] }
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {
