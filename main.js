@@ -66,7 +66,7 @@ async function createWindow() {
     height: 820,
     minWidth: 1024,
     minHeight: 680,
-    title: 'BillingSoftwere POS',
+    title: 'Retail POS',
     backgroundColor: '#222c54',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

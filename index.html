@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Zoho POS — BillingSoftwere (Firebase + Local Store)</title>
+<title>Retail POS — BillingSoftwere</title>
 <style>
   :root {
     --pos-navy: #222c54;
@@ -43,41 +43,34 @@
 
   .app { display: flex; flex-direction: column; height: 100vh; }
 
-  /* ============ GOOGLE LOGIN SCREEN ============ */
+  /* ============ GOOGLE LOGIN & SETUP OVERLAY ============ */
   .auth-screen {
     position: fixed; inset: 0; background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #222c54 100%);
     display: flex; align-items: center; justify-content: center; z-index: 300; padding: 16px;
   }
   .auth-screen.hidden { display: none; }
   .auth-card {
-    background: #fff; width: 100%; max-width: 410px; border-radius: 10px; padding: 28px 26px;
+    background: #fff; width: 100%; max-width: 410px; border-radius: 10px; padding: 30px 26px;
     box-shadow: 0 22px 50px rgba(0,0,0,0.4); text-align: center;
   }
+  .auth-card.wide { max-width: 540px; text-align: left; }
   .auth-logo {
-    width: 48px; height: 48px; border-radius: 10px; background: var(--pos-navy); color: #fff;
-    display: grid; place-items: center; font-weight: 800; font-size: 16px; margin: 0 auto 12px;
+    width: 54px; height: 54px; border-radius: 11px; background: var(--pos-navy); color: #fff;
+    display: grid; place-items: center; font-weight: 800; font-size: 14px; line-height: 1.1; margin: 0 auto 14px;
   }
   .google-btn {
-    width: 100%; height: 42px; border-radius: 6px; border: 1px solid var(--border-s); background: #fff;
-    font-weight: 600; font-size: 13.5px; display: flex; align-items: center; justify-content: center; gap: 10px;
-    margin-top: 16px; transition: 0.15s;
+    width: 100%; height: 44px; border-radius: 6px; border: 1px solid var(--border-s); background: #fff;
+    font-weight: 600; font-size: 14px; display: flex; align-items: center; justify-content: center; gap: 10px;
+    margin-top: 18px; transition: 0.15s; box-shadow: 0 1px 3px rgba(0,0,0,0.06);
   }
-  .google-btn:hover { background: var(--bg-sub); border-color: var(--blue); }
-  .local-btn {
-    width: 100%; height: 38px; border-radius: 6px; background: var(--bg-btn); color: var(--txt);
-    font-weight: 600; font-size: 12.5px; margin-top: 10px; border: 1px solid var(--border);
-  }
-  .local-btn:hover { background: var(--blue-soft); color: var(--blue); }
-  .auth-warn {
-    margin-top: 12px; padding: 8px 10px; border-radius: 5px; background: #fffbeb; border: 1px solid #fcd34d;
-    color: #92400e; font-size: 11.5px; text-align: left; line-height: 1.45;
-  }
+  .google-btn:hover { background: var(--blue-soft); border-color: var(--blue); color: var(--blue); }
+  .google-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
   /* ============ POS TOP NAVY SHELL ============ */
   .pos-topbar { height: 44px; background: var(--pos-navy); color: #fff; display: flex; align-items: flex-end; padding: 0 10px 0 8px; gap: 6px; flex-shrink: 0; user-select: none; z-index: 40; }
   .pos-brand { display: flex; align-items: center; gap: 7px; height: 36px; margin-bottom: 4px; padding: 0 8px; border-radius: 5px; cursor: pointer; }
   .pos-brand:hover { background: var(--pos-navy-hi); }
-  .pos-logo { width: 24px; height: 24px; border: 1.5px solid rgba(255,255,255,0.9); border-radius: 4px; display: grid; place-items: center; font-size: 9px; font-weight: 800; line-height: 1; text-align: center; }
+  .pos-logo { width: 26px; height: 26px; border: 1.5px solid rgba(255,255,255,0.9); border-radius: 4px; display: grid; place-items: center; font-size: 8.5px; font-weight: 800; line-height: 1; text-align: center; }
   .pos-brand-txt { display: flex; flex-direction: column; line-height: 1.05; font-weight: 700; font-size: 13.5px; }
   .pos-brand-txt small { font-size: 9px; font-weight: 500; opacity: 0.8; }
 
@@ -231,7 +224,6 @@
   .thumb { width: 32px; height: 32px; border-radius: 4px; border: 1px solid var(--border); flex-shrink: 0; }
   .a-blue { color: var(--blue); font-weight: 500; cursor: pointer; }
   .a-blue:hover { text-decoration: underline; }
-  .o-foot { height: 40px; border-top: 1px solid var(--border); padding: 0 18px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); flex-shrink: 0; }
   .filter-bar { padding: 8px 18px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; background: #fff; flex-shrink: 0; flex-wrap: wrap; }
 
   .md-split { display: flex; width: 100%; height: 100%; overflow: hidden; }
@@ -283,6 +275,7 @@
   .toast.ok { border-left-color: #22c55e; }
   .toast.warn { border-left-color: #f59e0b; }
   .toast.err { border-left-color: #ef4444; }
+  .empty-box { padding: 36px 20px; text-align: center; color: var(--muted); }
 
   @media print {
     body * { visibility: hidden; }
@@ -293,22 +286,46 @@
 </head>
 <body>
 
-<!-- GOOGLE LOGIN OVERLAY -->
+<!-- GOOGLE LOGIN OVERLAY (NO OFFLINE BYPASS ON LOGIN PAGE) -->
 <div id="auth-screen" class="auth-screen">
   <div class="auth-card">
-    <div class="auth-logo">Zoho<br>POS</div>
-    <h2 style="font-size:19px;margin-bottom:4px">BillingSoftwere POS</h2>
-    <p style="color:var(--muted);font-size:12.5px">Sign in with Google to sync invoices, stock &amp; purchases to Cloud Firestore with offline local backup.</p>
+    <div class="auth-logo">Retail<br>POS</div>
+    <h2 style="font-size:20px;margin-bottom:4px">Retail POS</h2>
+    <p style="color:var(--muted);font-size:12.5px;line-height:1.45">Sign in once with your Google account. Your store data saves locally for full offline billing and syncs automatically to Cloud Firestore whenever connected.</p>
 
     <button id="btn-google-login" class="google-btn" onclick="triggerGoogleSignIn()">
       <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
       <span>Sign in with Google</span>
     </button>
 
-    <button class="local-btn" onclick="continueLocalMode()">Continue Offline (Local Store Only)</button>
-    <div id="auth-status-msg" style="margin-top:10px;font-size:12px;color:var(--muted)">Checking Firebase session...</div>
-    <div id="file-proto-warn" class="auth-warn" style="display:none">
-      <strong>Opened via file://</strong> — Google Sign-In requires <code>http://localhost</code> (e.g. <code>python -m http.server 8000</code>) or a hosted domain (Cloudflare Pages / Vercel / Electron). You can use <b>Continue Offline</b> right now.
+    <div id="auth-status-msg" style="margin-top:12px;font-size:12px;color:var(--muted)">Checking saved session...</div>
+  </div>
+</div>
+
+<!-- FIRST-TIME STORE SETUP OVERLAY (SHOWN AFTER FIRST LOGIN UNTIL CONFIGURED) -->
+<div id="setup-screen" class="auth-screen hidden">
+  <div class="auth-card wide">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+      <div class="auth-logo" style="margin:0;width:42px;height:42px;font-size:11px">Retail<br>POS</div>
+      <div>
+        <h2 style="font-size:18px">Set Up Your Store</h2>
+        <div style="font-size:12px;color:var(--muted)">Configure your shop details to start billing. You can edit these anytime in Preferences.</div>
+      </div>
+    </div>
+    <div class="fg-2" style="margin-top:14px">
+      <div class="fg"><label>Store / Shop Name *</label><input id="su-name" placeholder="e.g. Maa Tara Enterprises"></div>
+      <div class="fg"><label>Cashier / Owner Name *</label><input id="su-cashier" placeholder="Your Name"></div>
+      <div class="fg"><label>Store GSTIN (Optional)</label><input id="su-gstin" maxlength="15" style="text-transform:uppercase" placeholder="e.g. 19AAAAA0000A1Z5"></div>
+      <div class="fg"><label>Home State (For CGST/SGST vs IGST) *</label><input id="su-state" value="West Bengal"></div>
+      <div class="fg"><label>Store Phone</label><input id="su-phone" placeholder="+91-XXXXXXXXXX"></div>
+      <div class="fg"><label>Invoice Number Prefix</label><input id="su-prefix" value="INV-00"></div>
+      <div class="fg s2"><label>Store Address</label><input id="su-addr" placeholder="Shop address printed on customer receipts"></div>
+      <div class="fg"><label>Opening Cash Drawer Float (₹)</label><input id="su-float" type="number" value="0" min="0"></div>
+      <div class="fg"><label>Receipt Footer Message</label><input id="su-footer" value="Thank you for shopping with us!"></div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
+      <button class="btn-red" onclick="signOutApp()">Sign Out</button>
+      <button class="btn-blue" style="padding:8px 18px;font-size:13px" onclick="completeStoreSetup()">Save Store &amp; Start POS &rarr;</button>
     </div>
   </div>
 </div>
@@ -377,12 +394,16 @@
 <!-- MAIN POS APPLICATION SCRIPT -->
 <script>
 const CLIENT_ID = 'cli_' + Math.random().toString(36).slice(2, 10);
-const LOCAL_PREFIX = 'zoho_pos_fb_v1_';
-let currentUser = null; // null = local-only, or { uid, email, displayName, photoURL }
-let syncLabel = 'Local Only';
+const LOCAL_PREFIX = 'retail_pos_v2_';
+const SAVED_USER_KEY = 'retail_pos_logged_user_v2';
+
+let currentUser = null;
+let syncLabel = 'Offline (Local)';
 let syncWarn = true;
 let syncTimer = null;
 let isApplyingRemote = false;
+let cloudHasPending = false;
+let cloudFromCache = true;
 
 const GST_STATES = {
   '01':'Jammu & Kashmir','02':'Himachal Pradesh','03':'Punjab','04':'Chandigarh',
@@ -401,18 +422,12 @@ function thumb(txt, bg, fg = '#fff') {
   );
 }
 
-function blankInvoiceTab(id, title, preload = false) {
+function blankInvoiceTab(id, title) {
   return {
     id, type: 'invoice', title,
     customerId: 'c0', priceList: '', deliveryMode: '', shipTo: '', salesperson: '',
     billDiscPct: 0, autoRound: true, taxInclusive: false, notes: '',
-    items: preload ? [
-      { itemId:'i2', name:'Eggs - Regular', sku:'ABC135', taxRate:12, qty:1, rate:200.00, discPct:5 },
-      { itemId:'i7', name:'Bathing Bar Soap - Original', sku:'ABC170', taxRate:12, qty:1, rate:240.00, discPct:5 },
-      { itemId:'i13', name:'Radish - White (Loose)', sku:'ABC309', taxRate:12, qty:1, rate:18.83, discPct:0 },
-      { itemId:'i14', name:'Disinfectant Toilet Cleaner Liquid, Original', sku:'ABC145', taxRate:12, qty:1, rate:390.00, discPct:10 },
-      { itemId:'i15', name:'Maida', sku:'ABC271', taxRate:12, qty:2, rate:300.00, discPct:5 }
-    ] : []
+    items: []
   };
 }
 
@@ -421,117 +436,81 @@ function defaultState() {
     shell: 'pos', posLayout: 'classic', touchCat: 'All', officePage: 'items',
     officeReport: 'Sales by Item', reportNote: '', reportRange: 'This Month',
     itemFilter: 'Active Items', pkgFilter: 'All Packages', poFilter: 'All', billFilter: 'All',
-    selectedCustId: 'c3', custSubTab: 'overview', selectedVendorId: 'v1', vendorSubTab: 'overview',
-    selectedSessionId: 'SES-6', sessionSubTab: 'overview', sidebarCollapsed: false,
+    selectedCustId: '', custSubTab: 'overview', selectedVendorId: '', vendorSubTab: 'overview',
+    selectedSessionId: '', sessionSubTab: 'overview', sidebarCollapsed: false,
     navOpen: { inventory: true, sales: true, purchases: true, reportsSales: true },
     store: {
-      name: 'Zylker Mart', branch: 'Main Branch', register: 'Default Register', cashier: 'Amelia Burrows',
-      address: '123, Sunshine Lane, Mumbai, Maharashtra India', phone: '+91-8324764890',
-      gstin: '27AAZCZ1234F1Z5', state: 'Maharashtra', prefix: 'INV-00', nextInvNo: 106,
-      receiptPaper: '80mm', footer: 'Thank you for shopping at Zylker Mart!',
+      setupDone: false,
+      name: '', branch: 'Main Branch', register: 'Default Register', cashier: '',
+      address: '', phone: '',
+      gstin: '', state: 'West Bengal', prefix: 'INV-00', nextInvNo: 1,
+      receiptPaper: '80mm', footer: 'Thank you for shopping with us!',
       gstApiProvider: 'gstinapi', gstApiKey: ''
     },
-    posTabs: [blankInvoiceTab('pt-1', 'Sales Invoice', true)],
+    posTabs: [blankInvoiceTab('pt-1', 'Sales Invoice')],
     activePosTabId: 'pt-1',
     heldCarts: [],
-    items: [
-      { id:'i1', name:'Onion (Loose)', sku:'', barcode:'890101', category:'Vegetables', stock:97.00, reorder:20, brand:'Fresho', account:'Sales', manufacturer:'', purchaseRate:69.75, sellingRate:85.00, taxRate:0, img:thumb('ONI','#9f1239') },
-      { id:'i2', name:'Eggs - Regular', sku:'ABC135', barcode:'890102', category:'Dairy & Eggs', stock:498.00, reorder:32, brand:'Fresho', account:'Sales', manufacturer:'Fresho', purchaseRate:200.00, sellingRate:200.00, discPct:5, taxRate:12, img:thumb('EGG','#d97706') },
-      { id:'i3', name:'Tea', sku:'ABC235', barcode:'890103', category:'Beverages', stock:606.00, reorder:132, brand:'Tata Tea Gold', account:'Sales', manufacturer:'Tata Tea Gold', purchaseRate:885.00, sellingRate:950.00, taxRate:5, img:thumb('TEA','#065f46') },
-      { id:'i4', name:'Paneer - Premium Fresh', sku:'ABC155', barcode:'890104', category:'Dairy & Eggs', stock:527.00, reorder:52, brand:'Milky Mist', account:'Sales', manufacturer:'Milky Mist', purchaseRate:112.00, sellingRate:140.00, taxRate:5, img:thumb('PNR','#eab308','#111') },
-      { id:'i5', name:'Masala Instant Noodles Vegetarian', sku:'ABC162', barcode:'890105', category:'Groceries', stock:538.00, reorder:59, brand:'MAGGI', account:'Sales', manufacturer:'MAGGI', purchaseRate:14.00, sellingRate:18.00, taxRate:12, img:thumb('NDL','#dc2626') },
-      { id:'i6', name:'2-Minute Noodles Masala - Made With Quality Spices, Rich In Fibre', sku:'ABC163', barcode:'890106', category:'Groceries', stock:522.00, reorder:80, brand:'MAGGI', account:'Sales', manufacturer:'MAGGI', purchaseRate:168.00, sellingRate:168.00, taxRate:12, img:thumb('2MN','#b91c1c') },
-      { id:'i7', name:'Bathing Bar Soap - Original', sku:'ABC170', barcode:'890107', category:'Personal Care', stock:528.00, reorder:67, brand:'Dettol', account:'Sales', manufacturer:'Dettol', purchaseRate:240.00, sellingRate:240.00, discPct:5, taxRate:12, img:thumb('SOP','#2563eb') },
-      { id:'i8', name:'Colgate Strong Teeth, 100 gm', sku:'ABC178', barcode:'890108', category:'Personal Care', stock:540.00, reorder:75, brand:'Colgate', account:'Sales', manufacturer:'Colgate', purchaseRate:63.00, sellingRate:63.00, taxRate:18, img:thumb('CG1','#e11d48') },
-      { id:'i9', name:'Colgate Strong Teeth, 300 gm', sku:'ABC179', barcode:'890109', category:'Personal Care', stock:543.00, reorder:76, brand:'Colgate', account:'Sales', manufacturer:'Colgate', purchaseRate:173.00, sellingRate:173.00, taxRate:18, img:thumb('CG3','#be123c') },
-      { id:'i10', name:'Original Extra Virgin Olive Oil', sku:'ABC193', barcode:'890110', category:'Groceries', stock:569.00, reorder:90, brand:'BORGES', account:'Sales', manufacturer:'BORGES', purchaseRate:2700.00, sellingRate:2950.00, taxRate:12, img:thumb('OIL','#65a30d') },
-      { id:'i11', name:'Extra Virgin Olive Oil', sku:'ABC192', barcode:'890111', category:'Groceries', stock:556.00, reorder:89, brand:'BORGES', account:'Sales', manufacturer:'BORGES', purchaseRate:6000.00, sellingRate:6400.00, taxRate:12, img:thumb('EVO','#4d7c0f') },
-      { id:'i12', name:'Rich & Flavourful Tea', sku:'ABC206', barcode:'890112', category:'Beverages', stock:582.00, reorder:103, brand:'Taj Mahal', account:'Sales', manufacturer:'Taj Mahal', purchaseRate:90.00, sellingRate:110.00, taxRate:5, img:thumb('TAJ','#7c2d12') },
-      { id:'i13', name:'Radish - White (Loose)', sku:'ABC309', barcode:'890113', category:'Vegetables', stock:85.00, reorder:15, brand:'Fresho', account:'Sales', manufacturer:'Fresho', purchaseRate:15.00, sellingRate:18.83, taxRate:12, img:thumb('RDS','#059669') },
-      { id:'i14', name:'Disinfectant Toilet Cleaner Liquid, Original', sku:'ABC145', barcode:'890114', category:'Household', stock:64.00, reorder:12, brand:'Harpic', account:'Sales', manufacturer:'Harpic', purchaseRate:320.00, sellingRate:390.00, discPct:10, taxRate:12, img:thumb('CLN','#0284c7') },
-      { id:'i15', name:'Maida', sku:'ABC271', barcode:'890115', category:'Groceries', stock:140.00, reorder:25, brand:'Fresho', account:'Sales', manufacturer:'Fresho', purchaseRate:260.00, sellingRate:300.00, discPct:5, taxRate:12, img:thumb('MDA','#d97706') }
-    ],
+    items: [],
     customers: [
-      { id:'c0', name:'Walk-in Customer', phone:'', email:'', gstin:'', state:'Maharashtra', address:'', receivables:0, credits:0, loyalty:0, type:'Individual', terms:'Due On Receipt', comments:[] },
-      { id:'c1', name:'Aarav Sharma', phone:'+91-9820111222', email:'aarav@example.com', gstin:'', state:'Maharashtra', address:'42 Link Road, Mumbai, Maharashtra India', receivables:502.75, credits:0, loyalty:45, type:'Individual', terms:'Due On Receipt', comments:[] },
-      { id:'c2', name:'Ananya Desai', phone:'+91-9820111333', email:'ananya@example.com', gstin:'', state:'Maharashtra', address:'19 SV Road, Mumbai, Maharashtra India', receivables:5327.54, credits:100, loyalty:110, type:'Individual', terms:'Due On Receipt', comments:[] },
-      { id:'c3', name:'Jessie Barrera', phone:'+91-8324764890', email:'barrera@gmail.com', gstin:'27AABCJ1234E1Z2', state:'Maharashtra', address:'123, Sunshine Lane\nMumbai, Maharashtra\nMaharashtra India', receivables:1559.81, credits:0, loyalty:180, type:'Business', terms:'Due On Receipt', comments:[{ date:'16 Dec 2023', text:'Requested afternoon delivery slot.' }] },
-      { id:'c4', name:'Eileen Bowman', phone:'+91-9820111444', email:'eileen@example.com', gstin:'', state:'Maharashtra', address:'88 Marine Drive, Mumbai', receivables:803.00, credits:0, loyalty:60, type:'Individual', terms:'Net 15', comments:[] },
-      { id:'c5', name:'Priya Patel', phone:'+91-9820111888', email:'priya@example.com', gstin:'', state:'Gujarat', address:'30 CG Road, Ahmedabad, Gujarat India', receivables:1227.08, credits:0, loyalty:88, type:'Individual', terms:'Due On Receipt', comments:[] }
+      { id:'c0', name:'Walk-in Customer', phone:'', email:'', gstin:'', state:'', address:'', receivables:0, credits:0, loyalty:0, type:'Individual', terms:'Due On Receipt', comments:[] }
     ],
-    packages: [
-      { date:'06 Dec 2023', pkgNo:'PKG-00001', carrier:'Home Delivery', tracking:'TRK9012', so:'SO0007', status:'DELIVERED', shipDate:'06 Dec 2023', customer:'Arjun', qty:8.00 },
-      { date:'16 Dec 2023', pkgNo:'PKG-00003', carrier:'', tracking:'', so:'SO0015', status:'NOT SHIPPED', shipDate:'', customer:'Jessie Barrera', qty:3.00 },
-      { date:'16 Dec 2023', pkgNo:'PKG-00004', carrier:'Home Delivery', tracking:'TRK9044', so:'SB-3', status:'SHIPPED', shipDate:'16 Dec 2023', customer:'Eileen Bowman', qty:5.00 }
-    ],
-    salesOrders: [
-      { id:'SO00015', date:'16 Dec 2023', customerId:'c3', status:'Confirmed', note:'Pack 3 trays of Eggs', items:[{ itemId:'i2', qty:3 }] }
-    ],
-    invoices: [
-      { id:'M-SI0016', sessionId:'SES-6', date:'10 Dec 2023, 11:08 PM', customerId:'c3', customerName:'Jessie Barrera', salesperson:'Clarissa Armstrong', status:'Paid', synced:true, items:[{ itemId:'i7', name:'Bathing Bar Soap - Original', sku:'ABC170', qty:1, rate:240, discPct:5, taxRate:12 }], summary:{ subTotal:393.99, itemDiscSum:12, billDisc:0, taxSum:47.28, cgst:23.64, sgst:23.64, igst:0, roundOff:0, total:441.27 }, payments:[{ mode:'Cash', amount:441.27, ref:'Exact' }] },
-      { id:'INV-00105', sessionId:'SES-6', date:'16 Dec 2023, 04:15 PM', customerId:'c1', customerName:'Aarav Sharma', salesperson:'Amelia Burrows', status:'Paid', synced:true, items:[{ itemId:'i6', name:'2-Minute Noodles Masala', sku:'ABC163', qty:2, rate:168, discPct:0, taxRate:12 }], summary:{ subTotal:336, itemDiscSum:0, billDisc:0, taxSum:40.32, cgst:20.16, sgst:20.16, igst:0, roundOff:-0.32, total:376.00 }, payments:[{ mode:'UPI', amount:376.00, ref:'Paytm QR' }] }
-    ],
+    packages: [],
+    salesOrders: [],
+    invoices: [],
     returns: [],
-    creditNotes: [{ id:'CN-0001', date:'12 Dec 2023', customer:'Ananya Desai', invoice:'INV-00099', balance:100.00, status:'Open' }],
-    adjustments: [{ id:'ADJ-101', date:'15 Dec 2023', item:'Eggs - Regular', reason:'Damaged tray write-off', qtyChange:-2 }],
-    vendors: [
-      { id:'v1', name:'Fresho Farms Supply', company:'Fresho Agro Pvt Ltd', contact:'Rajesh Kulkarni', email:'orders@freshoagro.in', phone:'+91-9820011220', gstin:'27AAFCF1122K1Z1', gstTreatment:'Registered Business - Regular', state:'Maharashtra', address:'Plot 18, APMC Market, Vashi\nNavi Mumbai, Maharashtra 400703', terms:'Net 15', status:'Active', unusedCredits:450.00, comments:[{ date:'15 Dec 2023', text:'Primary supplier for Eggs & Vegetables.' }], timeline:[{ date:'15 Dec 2023', title:'Purchase Order issued', desc:'PO-00021 for Rs.11,200.00' }] },
-      { id:'v2', name:'Hindustan Consumer Dist.', company:'HCD Wholesale LLP', contact:'Meera Nair', email:'billing@hcdwholesale.in', phone:'+91-9820033440', gstin:'27AAFCH5544M1Z8', gstTreatment:'Registered Business - Regular', state:'Maharashtra', address:'Warehouse 4, Bhiwandi, Thane 421302', terms:'Net 30', status:'Active', unusedCredits:0, comments:[], timeline:[] }
-    ],
-    purchaseOrders: [
-      { id:'PO-00021', date:'15 Dec 2023', expectedDate:'18 Dec 2023', vendorId:'v1', ref:'REF-901', status:'Issued', receivedStatus:'Not Received', billedStatus:'Not Billed', discountPct:0, notes:'Deliver before 11 AM', items:[{ itemId:'i2', name:'Eggs - Regular', sku:'ABC135', qty:50, receivedQty:0, rate:200.00, taxRate:12 }], subTotal:10000, tax:1200, total:11200 },
-      { id:'PO-00022', date:'14 Dec 2023', expectedDate:'17 Dec 2023', vendorId:'v2', ref:'REF-902', status:'Issued', receivedStatus:'Received', billedStatus:'Billed', discountPct:5, notes:'', items:[{ itemId:'i7', name:'Bathing Bar Soap - Original', sku:'ABC170', qty:20, receivedQty:20, rate:240.00, taxRate:12 }], subTotal:4560, tax:547.20, total:5107.20 }
-    ],
-    purchaseReceives: [
-      { id:'PR-00011', date:'15 Dec 2023', poId:'PO-00022', vendorId:'v2', status:'Received', billed:true, notes:'Checked intact', items:[{ itemId:'i7', name:'Bathing Bar Soap - Original', qty:20, rate:240.00, taxRate:12 }], totalQty:20 }
-    ],
-    bills: [
-      { id:'BILL-401', date:'14 Dec 2023', dueDate:'29 Dec 2023', vendorId:'v1', poId:'', status:'Open', items:[{ itemId:'i15', name:'Maida', qty:20, rate:260.00, taxRate:12 }], subTotal:5200, tax:624, total:5824, paidAmount:1024, balance:4800, notes:'Partial advance paid' },
-      { id:'BILL-402', date:'15 Dec 2023', dueDate:'14 Jan 2024', vendorId:'v2', poId:'PO-00022', status:'Paid', items:[{ itemId:'i7', name:'Bathing Bar Soap - Original', qty:20, rate:240.00, taxRate:12 }], subTotal:4560, tax:547.20, total:5107.20, paidAmount:5107.20, balance:0, notes:'Converted from PO-00022' }
-    ],
-    paymentsMade: [
-      { id:'PM-0001', date:'14 Dec 2023', vendorId:'v1', billId:'BILL-401', mode:'UPI', paidThrough:'HDFC Bank', ref:'UTR99201144', amount:1024.00, excess:0, notes:'' }
-    ],
-    vendorCredits: [
-      { id:'DN-0001', date:'12 Dec 2023', vendorId:'v1', ref:'RET-EGG-04', reason:'Damaged trays returned', total:450.00, balance:450.00, status:'Open' }
-    ],
-    sessions: [
-      { id:'SES-6', cashier:'Amelia Burrows', register:'Default Register', status:'Open', openedAt:'16 Dec 2023, 09:30 AM', closedAt:'-', prevClosure:500, openingCounted:1000, cashIn:0, cashOut:0, cashRefunds:0, countedClosing:0, denominations:{ 500:2,200:0,100:0,50:0,20:0,10:0,5:0,2:0,1:0 }, activities:[{ time:'09:30 AM', type:'Opening', reason:'Opening cash float', amount:1000 }] }
-    ],
-    reportSeed: [
-      { name:'2-Minute Instant Masala Noodles - Source Of Iron', sku:'ABC164', qty:2, amount:110.00, avg:55.00 },
-      { name:'2-Minute Noodles Masala - Rich In Fibre', sku:'ABC163', qty:19, amount:3192.00, avg:168.00 },
-      { name:'Bathing Bar Soap - Original', sku:'ABC170', qty:20, amount:4800.00, avg:240.00 },
-      { name:'Colgate Strong Teeth, 100 gm', sku:'ABC178', qty:15, amount:945.00, avg:63.00 },
-      { name:'Colgate Strong Teeth, 300 gm', sku:'ABC179', qty:13, amount:2249.00, avg:173.00 }
-    ]
+    creditNotes: [],
+    adjustments: [],
+    vendors: [],
+    purchaseOrders: [],
+    purchaseReceives: [],
+    bills: [],
+    paymentsMade: [],
+    vendorCredits: [],
+    sessions: []
   };
 }
 
-let st = loadLocal('local');
+let st = defaultState();
 let modalOpen = false;
 let acMatches = [];
 let acIdx = 0;
 
-function localKey(scope) { return LOCAL_PREFIX + (scope || (currentUser ? currentUser.uid : 'local')); }
-function loadLocal(scope) {
+function localKey(uid) { return LOCAL_PREFIX + (uid || (currentUser ? currentUser.uid : 'guest')); }
+function loadLocal(uid) {
   try {
-    const raw = localStorage.getItem(localKey(scope));
-    if (raw) return Object.assign(defaultState(), JSON.parse(raw));
+    const raw = localStorage.getItem(localKey(uid));
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const merged = Object.assign(defaultState(), parsed);
+      merged.store = Object.assign(defaultState().store, parsed.store || {});
+      if (!merged.customers || !merged.customers.some(c => c.id === 'c0')) {
+        merged.customers = [defaultState().customers[0], ...(merged.customers || [])];
+      }
+      if (!merged.posTabs || !merged.posTabs.length) {
+        merged.posTabs = [blankInvoiceTab('pt-1', 'Sales Invoice')];
+        merged.activePosTabId = 'pt-1';
+      }
+      return merged;
+    }
   } catch (e) {}
   return defaultState();
 }
 
 function save() {
-  // 1. Always save instantly to Local Storage
-  try { localStorage.setItem(localKey(), JSON.stringify(st)); } catch (e) {}
-  // 2. Sync modular documents to Cloud Firestore if signed in
-  if (currentUser && window.fbBridge && !isApplyingRemote) {
-    syncLabel = navigator.onLine ? 'Syncing...' : 'Offline (Queued)';
-    syncWarn = !navigator.onLine;
-    updateSyncChipUI();
+  if (!currentUser) return;
+  const serialized = JSON.stringify(st);
+  // 1. Always store locally first so offline works 100%
+  try { localStorage.setItem(localKey(currentUser.uid), serialized); } catch (e) {}
+  if (window.posAPI?.saveBackup) {
+    window.posAPI.saveBackup(serialized).catch(() => {});
+  }
+
+  // 2. Queue/Push to Cloud Firestore (offline writes persist on disk and auto-sync when online)
+  if (window.fbBridge && !isApplyingRemote) {
+    cloudHasPending = true;
+    refreshSyncBadge();
     clearTimeout(syncTimer);
-    syncTimer = setTimeout(() => pushAllModulesToCloud(), 450);
+    syncTimer = setTimeout(() => pushAllModulesToCloud(), 400);
   }
 }
 
@@ -548,115 +527,212 @@ function getModulePayloads() {
 async function pushAllModulesToCloud() {
   if (!currentUser || !window.fbBridge) return;
   try {
-    const payloads = getModulePayloads();
-    await window.fbBridge.pushModules(currentUser.uid, payloads, CLIENT_ID);
-    syncLabel = navigator.onLine ? 'Cloud Synced' : 'Offline (Queued)';
-    syncWarn = !navigator.onLine;
-    updateSyncChipUI();
+    await window.fbBridge.pushModules(currentUser.uid, getModulePayloads(), CLIENT_ID);
+    cloudHasPending = false;
+    refreshSyncBadge();
   } catch (err) {
-    syncLabel = 'Sync Error';
-    syncWarn = true;
-    updateSyncChipUI();
-    toast('Firestore sync error: ' + err.message, 'err');
+    refreshSyncBadge();
   }
 }
 
-function updateSyncChipUI() {
+function refreshSyncBadge() {
+  if (!navigator.onLine) {
+    syncLabel = cloudHasPending ? 'Offline (Queued)' : 'Offline (Local)';
+    syncWarn = true;
+  } else if (cloudHasPending) {
+    syncLabel = 'Syncing...';
+    syncWarn = false;
+  } else {
+    syncLabel = 'Cloud Synced';
+    syncWarn = false;
+  }
   const chip = document.getElementById('sync-chip-el');
-  if (!chip) return;
-  chip.className = 'sync-chip' + (syncWarn ? ' warn' : '');
-  chip.innerHTML = `<span class="dot"></span><span>${esc(syncLabel)}</span>`;
+  if (chip) {
+    chip.className = 'sync-chip' + (syncWarn ? ' warn' : '');
+    chip.innerHTML = `<span class="dot"></span><span>${esc(syncLabel)}</span>`;
+  }
 }
 
-/* ==================== AUTH FLOW HANDLERS ==================== */
-if (location.protocol === 'file:') {
-  document.getElementById('file-proto-warn').style.display = 'block';
-}
+/* ==================== PERSISTENT GOOGLE AUTH + OFFLINE BOOT ==================== */
+function hydrateUserSession(userObj) {
+  currentUser = {
+    uid: userObj.uid,
+    email: userObj.email || '',
+    displayName: userObj.displayName || userObj.email || 'Store Owner',
+    photoURL: userObj.photoURL || ''
+  };
+  try { localStorage.setItem(SAVED_USER_KEY, JSON.stringify(currentUser)); } catch (e) {}
 
-function continueLocalMode() {
-  currentUser = null;
-  st = loadLocal('local');
-  syncLabel = 'Local Only';
-  syncWarn = true;
+  st = loadLocal(currentUser.uid);
+  if (!st.store.cashier) st.store.cashier = currentUser.displayName;
+
   document.getElementById('auth-screen').classList.add('hidden');
+  refreshSyncBadge();
+
+  if (!st.store.setupDone) {
+    openFirstTimeSetup();
+  } else {
+    document.getElementById('setup-screen').classList.add('hidden');
+    render();
+    focusScan();
+  }
+
+  if (window.fbBridge) {
+    window.fbBridge.subscribeStore(currentUser.uid, (docsMap, meta) => {
+      cloudHasPending = meta.hasPendingWrites;
+      cloudFromCache = meta.fromCache;
+      refreshSyncBadge();
+
+      const hasCloudData = Object.keys(docsMap).length > 0;
+      if (!hasCloudData) {
+        if (st.store.setupDone) pushAllModulesToCloud();
+        return;
+      }
+
+      let changed = false;
+      isApplyingRemote = true;
+      Object.entries(docsMap).forEach(([modName, data]) => {
+        if (!data || data._clientId === CLIENT_ID) return;
+        if (modName === 'settings' && data.store) { st.store = Object.assign(st.store, data.store); changed = true; }
+        if (modName === 'catalog') { if (data.items) st.items = data.items; if (data.adjustments) st.adjustments = data.adjustments; changed = true; }
+        if (modName === 'sales') { ['customers','salesOrders','invoices','returns','creditNotes','packages'].forEach(k => { if (data[k]) st[k] = data[k]; }); changed = true; }
+        if (modName === 'purchases') { ['vendors','purchaseOrders','purchaseReceives','bills','paymentsMade','vendorCredits'].forEach(k => { if (data[k]) st[k] = data[k]; }); changed = true; }
+        if (modName === 'sessions') { if (data.sessions) st.sessions = data.sessions; if (data.heldCarts) st.heldCarts = data.heldCarts; changed = true; }
+      });
+
+      if (changed) {
+        try { localStorage.setItem(localKey(currentUser.uid), JSON.stringify(st)); } catch (e) {}
+        if (st.store.setupDone) {
+          document.getElementById('setup-screen').classList.add('hidden');
+          render();
+        }
+      }
+      isApplyingRemote = false;
+    });
+  }
+}
+
+// Instant offline boot: if user logged in previously, stay logged in even with zero internet
+(function bootSavedSession() {
+  try {
+    const cached = JSON.parse(localStorage.getItem(SAVED_USER_KEY) || 'null');
+    if (cached && cached.uid) {
+      hydrateUserSession(cached);
+    } else {
+      const msg = document.getElementById('auth-status-msg');
+      if (msg) msg.textContent = navigator.onLine ? 'Sign in with Google to continue.' : 'Internet required for first-time Google Sign-In.';
+    }
+  } catch (e) {}
+})();
+
+function openFirstTimeSetup() {
+  document.getElementById('setup-screen').classList.remove('hidden');
+  document.getElementById('su-name').value = st.store.name || '';
+  document.getElementById('su-cashier').value = st.store.cashier || currentUser?.displayName || '';
+  document.getElementById('su-gstin').value = st.store.gstin || '';
+  document.getElementById('su-state').value = st.store.state || 'West Bengal';
+  document.getElementById('su-phone').value = st.store.phone || '';
+  document.getElementById('su-prefix').value = st.store.prefix || 'INV-00';
+  document.getElementById('su-addr').value = st.store.address || '';
+  document.getElementById('su-footer').value = st.store.footer || 'Thank you for shopping with us!';
+}
+
+function completeStoreSetup() {
+  const name = document.getElementById('su-name').value.trim();
+  const cashier = document.getElementById('su-cashier').value.trim();
+  const state = document.getElementById('su-state').value.trim();
+  if (!name) return toast('Please enter your Store Name', 'err');
+  if (!cashier) return toast('Please enter Cashier / Owner Name', 'err');
+  if (!state) return toast('Please enter your Home State', 'err');
+
+  st.store.setupDone = true;
+  st.store.name = name;
+  st.store.cashier = cashier;
+  st.store.gstin = document.getElementById('su-gstin').value.trim().toUpperCase();
+  st.store.state = state;
+  st.store.phone = document.getElementById('su-phone').value.trim();
+  st.store.prefix = document.getElementById('su-prefix').value.trim() || 'INV-00';
+  st.store.address = document.getElementById('su-addr').value.trim();
+  st.store.footer = document.getElementById('su-footer').value.trim() || 'Thank you for shopping with us!';
+
+  const floatAmt = Math.max(0, parseFloat(document.getElementById('su-float').value) || 0);
+  if (!st.sessions.length) {
+    st.sessions.push({
+      id: 'SES-1', cashier, register: st.store.register, status: 'Open',
+      openedAt: todayStr(), closedAt: '-', prevClosure: 0, openingCounted: floatAmt,
+      cashIn: 0, cashOut: 0, cashRefunds: 0, countedClosing: 0, denominations: {},
+      activities: [{ time: new Date().toLocaleTimeString(), type: 'Opening', reason: 'Initial register float', amount: floatAmt }]
+    });
+    st.selectedSessionId = 'SES-1';
+  }
+
+  document.getElementById('setup-screen').classList.add('hidden');
   render();
   focusScan();
-  toast('Running in Offline Local Store mode', 'warn');
+  toast('Store setup saved! Add items in Back Office or start billing.', 'ok');
 }
 
 async function triggerGoogleSignIn() {
   const msg = document.getElementById('auth-status-msg');
-  if (!window.fbBridge) {
-    msg.textContent = 'Firebase SDK unavailable offline. Use Continue Offline.';
-    return toast('No internet for Google Login', 'err');
+  const btn = document.getElementById('btn-google-login');
+  if (!navigator.onLine) {
+    msg.textContent = 'Connect to internet once to sign in with Google.';
+    return toast('Internet required for Google Sign-In', 'err');
   }
-  msg.textContent = 'Opening Google Sign-In...';
+  if (!window.fbBridge) {
+    msg.textContent = 'Loading Firebase SDK, please try again...';
+    return;
+  }
+  btn.disabled = true;
+  msg.textContent = 'Opening Google Sign-In in your browser...';
   try {
-    await window.fbBridge.signInGoogle();
+    const res = await window.fbBridge.signInGoogle();
+    if (res?.user) hydrateUserSession(res.user);
   } catch (err) {
     msg.textContent = err.message || 'Sign-in failed';
     toast('Login failed: ' + err.message, 'err');
+  } finally {
+    btn.disabled = false;
   }
 }
 
 async function signOutApp() {
-  if (window.fbBridge && currentUser) {
-    await window.fbBridge.signOutUser();
+  try { localStorage.removeItem(SAVED_USER_KEY); } catch (e) {}
+  if (window.fbBridge) {
+    try { await window.fbBridge.signOutUser(); } catch (e) {}
   }
   currentUser = null;
+  st = defaultState();
+  document.getElementById('setup-screen').classList.add('hidden');
   document.getElementById('auth-screen').classList.remove('hidden');
-  document.getElementById('auth-status-msg').textContent = 'Signed out.';
+  document.getElementById('auth-status-msg').textContent = 'Signed out. Sign in with Google to continue.';
 }
 
-window.onFirebaseUserChanged = async function(user) {
-  const msg = document.getElementById('auth-status-msg');
-  if (!user) {
-    currentUser = null;
-    if (msg) msg.textContent = 'Ready to sign in with Google.';
-    return;
+window.onFirebaseUserChanged = function(user) {
+  if (user) {
+    hydrateUserSession(user);
+  } else {
+    // Only show login screen if no cached offline session exists
+    const cached = localStorage.getItem(SAVED_USER_KEY);
+    if (!cached) {
+      document.getElementById('auth-screen').classList.remove('hidden');
+      const msg = document.getElementById('auth-status-msg');
+      if (msg) msg.textContent = 'Sign in with Google to continue.';
+    }
   }
-  currentUser = { uid: user.uid, email: user.email, displayName: user.displayName || user.email, photoURL: user.photoURL || '' };
-  // Hydrate immediately from local cache for this UID
-  st = loadLocal(user.uid);
-  st.store.cashier = currentUser.displayName;
-  document.getElementById('auth-screen').classList.add('hidden');
-  syncLabel = navigator.onLine ? 'Cloud Syncing...' : 'Offline (Cached)';
-  syncWarn = !navigator.onLine;
-  render();
-  focusScan();
-
-  // Start real-time Firestore subscription across all 5 POS modules
-  window.fbBridge.subscribeStore(user.uid, (docsMap, meta) => {
-    const hasCloudData = Object.keys(docsMap).length > 0;
-    if (!hasCloudData) {
-      // First-time login: seed Firestore with current local store
-      pushAllModulesToCloud();
-      return;
-    }
-    let changed = false;
-    isApplyingRemote = true;
-    Object.entries(docsMap).forEach(([modName, data]) => {
-      if (!data || data._clientId === CLIENT_ID) return;
-      if (modName === 'settings' && data.store) { st.store = Object.assign(st.store, data.store); changed = true; }
-      if (modName === 'catalog') { if (data.items) st.items = data.items; if (data.adjustments) st.adjustments = data.adjustments; changed = true; }
-      if (modName === 'sales') { ['customers','salesOrders','invoices','returns','creditNotes','packages'].forEach(k => { if (data[k]) st[k] = data[k]; }); changed = true; }
-      if (modName === 'purchases') { ['vendors','purchaseOrders','purchaseReceives','bills','paymentsMade','vendorCredits'].forEach(k => { if (data[k]) st[k] = data[k]; }); changed = true; }
-      if (modName === 'sessions') { if (data.sessions) st.sessions = data.sessions; if (data.heldCarts) st.heldCarts = data.heldCarts; changed = true; }
-    });
-    if (changed) {
-      try { localStorage.setItem(localKey(), JSON.stringify(st)); } catch (e) {}
-      render();
-    }
-    isApplyingRemote = false;
-    syncLabel = meta.hasPendingWrites ? 'Offline (Queued)' : (meta.fromCache && !navigator.onLine ? 'Offline Cache' : 'Cloud Synced');
-    syncWarn = meta.hasPendingWrites || !navigator.onLine;
-    updateSyncChipUI();
-  });
-  toast(`Signed in as ${currentUser.email}`, 'ok');
 };
 
-window.addEventListener('online', () => { if (currentUser) { syncLabel = 'Reconnecting...'; syncWarn = false; updateSyncChipUI(); pushAllModulesToCloud(); } });
-window.addEventListener('offline', () => { syncLabel = 'Offline (Local)'; syncWarn = true; updateSyncChipUI(); toast('Internet disconnected — working offline with local queue', 'warn'); });
+window.addEventListener('online', () => {
+  refreshSyncBadge();
+  if (currentUser) {
+    toast('Back online — syncing local updates to Firestore...', 'ok');
+    pushAllModulesToCloud();
+  }
+});
+window.addEventListener('offline', () => {
+  refreshSyncBadge();
+  toast('Offline mode — all bills & edits saved locally', 'warn');
+});
 
 /* ==================== HELPERS ==================== */
 function fmt(n) { return '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
@@ -669,9 +745,10 @@ function getVendor(id) { return st.vendors.find(v => v.id === id) || st.vendors[
 function getItem(id) { return st.items.find(i => i.id === id); }
 function openSession() { return st.sessions.find(s => s.status === 'Open'); }
 function vendorPayable(vid) { return +(st.bills.filter(b => b.vendorId === vid && b.status !== 'Void' && b.status !== 'Draft').reduce((s, b) => s + Number(b.balance || 0), 0)).toFixed(2); }
+function storeInitials() { return esc((st.store.name || 'RP').split(/\s+/).map(w => w[0]).join('').slice(0,2).toUpperCase() || 'RP'); }
 function avatarHtml() {
   if (currentUser?.photoURL) return `<img src="${esc(currentUser.photoURL)}" alt="">`;
-  return esc((currentUser?.displayName || st.store.cashier || 'AB').slice(0,2).toUpperCase());
+  return esc((currentUser?.displayName || st.store.cashier || 'RP').slice(0,2).toUpperCase());
 }
 function toast(msg, kind = '') {
   const el = document.createElement('div');
@@ -752,7 +829,7 @@ async function fetchGstinDetails(gstinInputId, prefix = 'vm') {
 function goPos() { st.shell = 'pos'; render(); focusScan(); }
 function goOffice(page) { st.shell = 'office'; st.officePage = page; render(); }
 function goPosSessions() { st.shell = 'pos'; let tab = st.posTabs.find(t => t.type === 'sessions'); if (!tab) { tab = { id: 'pt-ses', type: 'sessions', title: 'Sessions' }; st.posTabs.push(tab); } st.activePosTabId = tab.id; render(); }
-function addPosTab() { st.shell = 'pos'; const n = st.posTabs.filter(t => t.type === 'invoice').length + 1; const id = 'pt-' + Date.now(); st.posTabs.push(blankInvoiceTab(id, n === 1 ? 'Sales Invoice' : `Sales Invoice ${n}`, false)); st.activePosTabId = id; render(); focusScan(); }
+function addPosTab() { st.shell = 'pos'; const n = st.posTabs.filter(t => t.type === 'invoice').length + 1; const id = 'pt-' + Date.now(); st.posTabs.push(blankInvoiceTab(id, n === 1 ? 'Sales Invoice' : `Sales Invoice ${n}`)); st.activePosTabId = id; render(); focusScan(); }
 function switchPosTab(id) { st.activePosTabId = id; render(); focusScan(); }
 function closePosTab(id) { if (st.posTabs.length <= 1) return; const i = st.posTabs.findIndex(t => t.id === id); st.posTabs.splice(i, 1); if (st.activePosTabId === id) st.activePosTabId = st.posTabs[Math.max(0, i - 1)].id; render(); }
 
@@ -792,8 +869,8 @@ function renderPosShell(root) {
   root.innerHTML = `
     <header class="pos-topbar">
       <div class="pos-brand" onclick="toggleLauncher(event)" title="Open All Modules">
-        <div class="pos-logo">Zoho<br>POS</div>
-        <div class="pos-brand-txt"><small>Zoho</small><span>POS</span></div>
+        <div class="pos-logo">Retail<br>POS</div>
+        <div class="pos-brand-txt"><small>Retail</small><span>POS</span></div>
       </div>
       <div class="pos-tabs">
         ${st.posTabs.map(tb => `<div class="pos-tab ${tb.id === st.activePosTabId ? 'active' : ''}" onclick="switchPosTab('${tb.id}')"><span>${tb.type==='invoice'?'+ ':''}${esc(tb.title)}</span>${st.posTabs.length>1?`<button class="pos-tab-x" onclick="event.stopPropagation();closePosTab('${tb.id}')">&times;</button>`:''}</div>`).join('')}
@@ -806,7 +883,7 @@ function renderPosShell(root) {
         <button class="pos-pill-switch" onclick="togglePosLayout()">${st.posLayout==='classic'?'Touch UI':'Classic UI'}</button>
         <button class="ico-btn" onclick="goPosSessions()" title="Sessions"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg></button>
         <button class="ico-btn" onclick="goOffice('settings')" title="Preferences"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
-        <div class="avatar" onclick="openAccountModal()" title="${esc(currentUser?.email || 'Local Account')}">${avatarHtml()}</div>
+        <div class="avatar" onclick="openAccountModal()" title="${esc(currentUser?.email || '')}">${avatarHtml()}</div>
       </div>
     </header>
     <div id="pos-body" class="pos-body"></div>
@@ -829,9 +906,11 @@ function renderInvoiceBody(body, tab) {
     <div class="pos-left">
       ${!isTouch ? `
         <div class="pos-scroll"><table class="bill-tbl"><thead><tr><th style="width:50px">S.NO.</th><th>NAME</th><th class="tr-r" style="width:105px">RATE (₹)</th><th class="tr-c" style="width:88px">QTY.</th><th class="tr-r" style="width:110px">DISCOUNT (₹)</th><th class="tr-r" style="width:120px">AMOUNT (₹)</th></tr></thead>
-          <tbody>${rows}<tr class="scan-row"><td class="scan-sno">${tab.items.length+1}</td><td colspan="5" class="scan-rel"><input id="scan-inp" class="scan-inp" autocomplete="off" placeholder="Type here or scan an item to add [F10]"><div id="ac-pop" class="ac-pop"></div></td></tr></tbody></table></div>
+          <tbody>${rows}<tr class="scan-row"><td class="scan-sno">${tab.items.length+1}</td><td colspan="5" class="scan-rel"><input id="scan-inp" class="scan-inp" autocomplete="off" placeholder="${st.items.length?'Type item name, SKU or scan barcode [F10]':'No items in inventory yet — open Back Office -> Items -> + New to add products'}"><div id="ac-pop" class="ac-pop"></div></td></tr></tbody></table></div>
       ` : `
-        <div class="touch-split"><div class="touch-grid-wrap"><div class="touch-cats">${cats.map(ct=>`<button class="t-cat ${st.touchCat===ct?'on':''}" onclick="setTouchCat('${esc(ct)}')">${esc(ct)}</button>`).join('')}</div><div class="touch-cards">${touchItems.map(it=>`<button class="t-card" onclick="addCartItem('${it.id}')"><div style="display:flex;gap:7px;align-items:center"><img class="thumb" src="${it.img}" alt=""><div style="font-weight:600;font-size:12px">${esc(it.name.slice(0,30))}</div></div><div style="display:flex;justify-content:space-between;margin-top:8px"><span style="font-weight:700;color:var(--blue)">${fmt(it.sellingRate)}</span><span style="font-size:10.5px;color:var(--muted)">Stock ${it.stock}</span></div></button>`).join('')}</div></div></div>
+        <div class="touch-split"><div class="touch-grid-wrap"><div class="touch-cats">${cats.map(ct=>`<button class="t-cat ${st.touchCat===ct?'on':''}" onclick="setTouchCat('${esc(ct)}')">${esc(ct)}</button>`).join('')}</div>
+          ${touchItems.length ? `<div class="touch-cards">${touchItems.map(it=>`<button class="t-card" onclick="addCartItem('${it.id}')"><div style="display:flex;gap:7px;align-items:center"><img class="thumb" src="${it.img}" alt=""><div style="font-weight:600;font-size:12px">${esc(it.name.slice(0,30))}</div></div><div style="display:flex;justify-content:space-between;margin-top:8px"><span style="font-weight:700;color:var(--blue)">${fmt(it.sellingRate)}</span><span style="font-size:10.5px;color:var(--muted)">Stock ${it.stock}</span></div></button>`).join('')}</div>` : `<div class="empty-box">No items added yet. Go to <b>Back Office &rarr; Inventory &rarr; Items</b> to add products.</div>`}
+        </div></div>
       `}
       <div class="pos-footer">
         <button class="pf-btn" onclick="clearActiveCart()"><svg viewBox="0 0 24 24"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg><span>Clear Cart <span class="k-tag">[F6]</span></span></button>
@@ -839,7 +918,7 @@ function renderInvoiceBody(body, tab) {
         <button class="pf-btn" onclick="openHoldModal()"><span>Recall ${st.heldCarts.length?`(${st.heldCarts.length})`:''}</span></button>
         <button class="pf-btn" onclick="openSOModal()"><span>Load SO</span></button>
         <button class="pf-btn" onclick="openQuickReturnModal()"><span>Return</span></button>
-        <button class="pf-btn" onclick="readScale()"><span>Scale</span></button>
+        <button class="pf-btn" onclick="openItemModal()"><span>+ Quick Item</span></button>
       </div>
     </div>
     <aside class="pos-right">
@@ -922,7 +1001,6 @@ function holdActiveCart() {
   st.heldCarts.unshift({ id: 'HOLD-' + Math.floor(100+Math.random()*900), time: new Date().toLocaleTimeString(), customer: getCust(tab.customerId).name, total: calcCart(tab).total, snap: JSON.parse(JSON.stringify(tab)) });
   tab.items = []; tab.billDiscPct = 0; toast('Cart held', 'ok'); render(); focusScan();
 }
-function readScale() { const it = st.items.find(x => x.name.includes('Loose')) || st.items[0]; const w = +(Math.random() * 2.2 + 0.3).toFixed(2); addCartItem(it.id, w); toast(`Scale: Added ${w} kg`, 'ok'); }
 
 /* ==================== BACK OFFICE SHELL ==================== */
 function renderOfficeShell(root) {
@@ -931,7 +1009,7 @@ function renderOfficeShell(root) {
   <div class="office-shell">
     <nav class="o-rail">
       <button class="o-rail-btn" onclick="st.sidebarCollapsed=!st.sidebarCollapsed;render()" title="Toggle Menu"><svg viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></button>
-      <button class="o-store-circle" onclick="goOffice('dashboard')" title="${esc(st.store.name)}">ZM</button>
+      <button class="o-store-circle" onclick="goOffice('dashboard')" title="${esc(st.store.name || 'Retail POS')}">${storeInitials()}</button>
       <button class="o-rail-btn" onclick="goPos()" title="POS Counter"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></button>
       <button class="o-rail-btn ${p==='reports'?'active':''}" onclick="goOffice('reports')" title="Reports"><svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></button>
       <div style="flex:1"></div>
@@ -941,9 +1019,9 @@ function renderOfficeShell(root) {
     </nav>
 
     <aside class="o-side ${st.sidebarCollapsed ? 'hide' : ''}">
-      <div class="o-side-pos-bar" onclick="goPos()"><div class="o-pos-chip"><span class="o-pos-sq">ZP</span><span>POS</span></div><span style="font-size:10.5px;color:#60a5fa">Billing &rarr;</span></div>
+      <div class="o-side-pos-bar" onclick="goPos()"><div class="o-pos-chip"><span class="o-pos-sq">RP</span><span>Retail POS</span></div><span style="font-size:10.5px;color:#60a5fa">Billing &rarr;</span></div>
       ${p === 'reports' ? renderReportsSidebar() : `
-        <div class="o-org-row"><span>${esc(st.store.name)}</span></div>
+        <div class="o-org-row"><span>${esc(st.store.name || 'My Store')}</span></div>
         <button class="o-nav-item ${p==='dashboard'?'active':''}" onclick="goOffice('dashboard')"><span>Dashboard</span></button>
         <button class="o-nav-sec" onclick="st.navOpen.inventory=!st.navOpen.inventory;render()"><span>Inventory</span><span>${n.inventory?'v':'>'}</span></button>
         <div class="o-sub-wrap ${n.inventory?'':'closed'}">
@@ -1013,6 +1091,10 @@ function renderReportsSidebar() {
 
 /* ==================== PURCHASES (ALL 6 MODULES) ==================== */
 function renderVendorsPage(main) {
+  if (!st.vendors.length) {
+    main.innerHTML = `<div class="o-hdr"><div class="o-title">Vendors</div><button class="btn-blue" onclick="openVendorModal()">+ New Vendor</button></div><div class="empty-box">No vendors added yet. Click <b>+ New Vendor</b> to add your first supplier.</div>`;
+    return;
+  }
   const cur = st.vendors.find(v => v.id === st.selectedVendorId) || st.vendors[0];
   const payable = vendorPayable(cur.id);
   const vPOs = st.purchaseOrders.filter(x => x.vendorId === cur.id), vBills = st.bills.filter(x => x.vendorId === cur.id), vPays = st.paymentsMade.filter(x => x.vendorId === cur.id);
@@ -1058,11 +1140,11 @@ function renderPurchaseOrdersPage(main) {
   main.innerHTML = `<div class="o-hdr"><div class="o-title">Purchase Orders (${rows.length})</div><div style="display:flex;gap:8px"><button class="btn-line" onclick="exportCSV('po')">CSV</button><button class="btn-blue" onclick="openNewPOModal()">+ New Purchase Order</button></div></div>
     <div class="filter-bar">${['All','Draft','Issued','Cancelled'].map(f=>`<button class="${st.poFilter===f?'btn-blue':'btn-line'}" style="padding:4px 10px" onclick="st.poFilter='${f}';render()">${f}</button>`).join('')}</div>
     <div class="o-scroll"><table class="o-tbl"><thead><tr><th>DATE</th><th>PO#</th><th>VENDOR</th><th>STATUS</th><th>RECEIVED</th><th>BILLED</th><th class="tr-r">AMOUNT</th><th class="tr-r">ACTIONS</th></tr></thead><tbody>
-      ${rows.map(po=>`<tr><td>${po.date}</td><td class="a-blue" onclick="printPOModal('${po.id}')">${po.id}</td><td>${esc(getVendor(po.vendorId).name)}</td><td><span class="pill ${po.status.toLowerCase()}">${po.status}</span></td><td><span class="pill ${po.receivedStatus==='Received'?'received':po.receivedStatus==='Partially Received'?'partial':'draft'}">${po.receivedStatus}</span></td><td><span class="pill ${po.billedStatus==='Billed'?'billed':'draft'}">${po.billedStatus}</span></td><td class="tr-r"><b>${fmt(po.total)}</b></td><td class="tr-r" style="white-space:nowrap">${po.status==='Draft'?`<button class="btn-blue" style="padding:3px 7px;font-size:11px" onclick="issuePO('${po.id}')">Issue</button>`:''} ${po.status==='Issued'&&po.receivedStatus!=='Received'?`<button class="btn-green" style="padding:3px 7px;font-size:11px" onclick="openNewReceiveModal('${po.id}')">Receive Goods</button>`:''} ${po.status==='Issued'&&po.billedStatus!=='Billed'?`<button class="btn-line" style="padding:3px 7px;font-size:11px" onclick="convertPOToBill('${po.id}')">Convert to Bill</button>`:''} ${po.status!=='Cancelled'&&po.billedStatus!=='Billed'?`<button class="btn-red" style="padding:3px 7px;font-size:11px" onclick="cancelPO('${po.id}')">Cancel</button>`:''}</td></tr>`).join('')}
+      ${rows.map(po=>`<tr><td>${po.date}</td><td class="a-blue" onclick="printPOModal('${po.id}')">${po.id}</td><td>${esc(getVendor(po.vendorId).name)}</td><td><span class="pill ${po.status.toLowerCase()}">${po.status}</span></td><td><span class="pill ${po.receivedStatus==='Received'?'received':po.receivedStatus==='Partially Received'?'partial':'draft'}">${po.receivedStatus}</span></td><td><span class="pill ${po.billedStatus==='Billed'?'billed':'draft'}">${po.billedStatus}</span></td><td class="tr-r"><b>${fmt(po.total)}</b></td><td class="tr-r" style="white-space:nowrap">${po.status==='Draft'?`<button class="btn-blue" style="padding:3px 7px;font-size:11px" onclick="issuePO('${po.id}')">Issue</button>`:''} ${po.status==='Issued'&&po.receivedStatus!=='Received'?`<button class="btn-green" style="padding:3px 7px;font-size:11px" onclick="openNewReceiveModal('${po.id}')">Receive Goods</button>`:''} ${po.status==='Issued'&&po.billedStatus!=='Billed'?`<button class="btn-line" style="padding:3px 7px;font-size:11px" onclick="convertPOToBill('${po.id}')">Convert to Bill</button>`:''} ${po.status!=='Cancelled'&&po.billedStatus!=='Billed'?`<button class="btn-red" style="padding:3px 7px;font-size:11px" onclick="cancelPO('${po.id}')">Cancel</button>`:''}</td></tr>`).join('') || '<tr><td colspan="8" class="empty-box">No purchase orders yet.</td></tr>'}
     </tbody></table></div>`;
 }
 function renderPurchaseReceivesPage(main) {
-  main.innerHTML = `<div class="o-hdr"><div class="o-title">Purchase Receives (${st.purchaseReceives.length})</div><button class="btn-blue" onclick="openNewReceiveModal()">+ New Purchase Receive</button></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>DATE</th><th>RECEIVE#</th><th>PO#</th><th>VENDOR</th><th>STATUS</th><th>BILLED</th><th class="tr-r">QTY</th><th class="tr-r">ACTION</th></tr></thead><tbody>${st.purchaseReceives.map(pr=>`<tr><td>${pr.date}</td><td class="a-blue">${pr.id}</td><td>${pr.poId}</td><td>${esc(getVendor(pr.vendorId).name)}</td><td><span class="pill received">${pr.status}</span></td><td><span class="pill ${pr.billed?'billed':'draft'}">${pr.billed?'Billed':'Not Billed'}</span></td><td class="tr-r"><b>${pr.totalQty}</b></td><td class="tr-r">${!pr.billed?`<button class="btn-blue" style="padding:3px 8px;font-size:11px" onclick="convertReceiveToBill('${pr.id}')">Convert to Bill</button>`:'Billed'}</td></tr>`).join('')}</tbody></table></div>`;
+  main.innerHTML = `<div class="o-hdr"><div class="o-title">Purchase Receives (${st.purchaseReceives.length})</div><button class="btn-blue" onclick="openNewReceiveModal()">+ New Purchase Receive</button></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>DATE</th><th>RECEIVE#</th><th>PO#</th><th>VENDOR</th><th>STATUS</th><th>BILLED</th><th class="tr-r">QTY</th><th class="tr-r">ACTION</th></tr></thead><tbody>${st.purchaseReceives.map(pr=>`<tr><td>${pr.date}</td><td class="a-blue">${pr.id}</td><td>${pr.poId}</td><td>${esc(getVendor(pr.vendorId).name)}</td><td><span class="pill received">${pr.status}</span></td><td><span class="pill ${pr.billed?'billed':'draft'}">${pr.billed?'Billed':'Not Billed'}</span></td><td class="tr-r"><b>${pr.totalQty}</b></td><td class="tr-r">${!pr.billed?`<button class="btn-blue" style="padding:3px 8px;font-size:11px" onclick="convertReceiveToBill('${pr.id}')">Convert to Bill</button>`:'Billed'}</td></tr>`).join('') || '<tr><td colspan="8" class="empty-box">No purchase receives yet.</td></tr>'}</tbody></table></div>`;
 }
 function renderBillsPage(main) {
   const rows = st.billFilter === 'All' ? st.bills : st.bills.filter(b => b.status === st.billFilter);
@@ -1070,17 +1152,17 @@ function renderBillsPage(main) {
   main.innerHTML = `<div class="o-hdr"><div class="o-title">Bills (${rows.length}) <span style="font-size:12px;color:var(--red)">Payable: ${fmt(due)}</span></div><button class="btn-blue" onclick="openNewBillModal()">+ New Bill</button></div>
     <div class="filter-bar">${['All','Draft','Open','Partially Paid','Paid','Void'].map(f=>`<button class="${st.billFilter===f?'btn-blue':'btn-line'}" style="padding:4px 10px" onclick="st.billFilter='${f}';render()">${f}</button>`).join('')}</div>
     <div class="o-scroll"><table class="o-tbl"><thead><tr><th>DATE</th><th>BILL#</th><th>PO#</th><th>VENDOR</th><th>STATUS</th><th class="tr-r">AMOUNT</th><th class="tr-r">BALANCE</th><th class="tr-r">ACTIONS</th></tr></thead><tbody>
-      ${rows.map(b=>{const v=getVendor(b.vendorId);return`<tr><td>${b.date}</td><td class="a-blue" onclick="printBillModal('${b.id}')">${b.id}</td><td>${b.poId||'-'}</td><td>${esc(v.name)}</td><td><span class="pill ${b.status.toLowerCase().split(' ')[0]}">${b.status}</span></td><td class="tr-r">${fmt(b.total)}</td><td class="tr-r" style="font-weight:700;color:${b.balance>0?'var(--red)':'var(--green)'}">${fmt(b.balance)}</td><td class="tr-r" style="white-space:nowrap">${b.status==='Draft'?`<button class="btn-blue" style="padding:3px 7px;font-size:11px" onclick="markBillOpen('${b.id}')">Open</button>`:''} ${(b.status==='Open'||b.status==='Partially Paid')?`<button class="btn-green" style="padding:3px 7px;font-size:11px" onclick="openRecordPaymentMadeModal('${b.vendorId}','${b.id}')">Record Payment</button>`:''} ${(b.status==='Open'||b.status==='Partially Paid')&&v.unusedCredits>0?`<button class="btn-line" style="padding:3px 7px;font-size:11px" onclick="applyVendorCreditToBill('${b.id}')">Apply Credit</button>`:''}</td></tr>`;}).join('')}
+      ${rows.map(b=>{const v=getVendor(b.vendorId);return`<tr><td>${b.date}</td><td class="a-blue" onclick="printBillModal('${b.id}')">${b.id}</td><td>${b.poId||'-'}</td><td>${esc(v.name)}</td><td><span class="pill ${b.status.toLowerCase().split(' ')[0]}">${b.status}</span></td><td class="tr-r">${fmt(b.total)}</td><td class="tr-r" style="font-weight:700;color:${b.balance>0?'var(--red)':'var(--green)'}">${fmt(b.balance)}</td><td class="tr-r" style="white-space:nowrap">${b.status==='Draft'?`<button class="btn-blue" style="padding:3px 7px;font-size:11px" onclick="markBillOpen('${b.id}')">Open</button>`:''} ${(b.status==='Open'||b.status==='Partially Paid')?`<button class="btn-green" style="padding:3px 7px;font-size:11px" onclick="openRecordPaymentMadeModal('${b.vendorId}','${b.id}')">Record Payment</button>`:''} ${(b.status==='Open'||b.status==='Partially Paid')&&v.unusedCredits>0?`<button class="btn-line" style="padding:3px 7px;font-size:11px" onclick="applyVendorCreditToBill('${b.id}')">Apply Credit</button>`:''}</td></tr>`;}).join('') || '<tr><td colspan="8" class="empty-box">No vendor bills yet.</td></tr>'}
     </tbody></table></div>`;
 }
 function renderPaymentsMadePage(main) {
-  main.innerHTML = `<div class="o-hdr"><div class="o-title">Payments Made (${st.paymentsMade.length})</div><button class="btn-blue" onclick="openRecordPaymentMadeModal()">+ Record Payment</button></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>DATE</th><th>PAYMENT#</th><th>VENDOR</th><th>BILL#</th><th>MODE</th><th>PAID THROUGH</th><th class="tr-r">AMOUNT</th><th class="tr-r">EXCESS</th></tr></thead><tbody>${st.paymentsMade.map(p=>`<tr><td>${p.date}</td><td class="a-blue">${p.id}</td><td>${esc(getVendor(p.vendorId).name)}</td><td>${p.billId||'Advance'}</td><td><span class="pill paid">${p.mode}</span></td><td>${esc(p.paidThrough)}</td><td class="tr-r"><b>${fmt(p.amount)}</b></td><td class="tr-r">${p.excess>0?fmt(p.excess):'-'}</td></tr>`).join('')}</tbody></table></div>`;
+  main.innerHTML = `<div class="o-hdr"><div class="o-title">Payments Made (${st.paymentsMade.length})</div><button class="btn-blue" onclick="openRecordPaymentMadeModal()">+ Record Payment</button></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>DATE</th><th>PAYMENT#</th><th>VENDOR</th><th>BILL#</th><th>MODE</th><th>PAID THROUGH</th><th class="tr-r">AMOUNT</th><th class="tr-r">EXCESS</th></tr></thead><tbody>${st.paymentsMade.map(p=>`<tr><td>${p.date}</td><td class="a-blue">${p.id}</td><td>${esc(getVendor(p.vendorId).name)}</td><td>${p.billId||'Advance'}</td><td><span class="pill paid">${p.mode}</span></td><td>${esc(p.paidThrough)}</td><td class="tr-r"><b>${fmt(p.amount)}</b></td><td class="tr-r">${p.excess>0?fmt(p.excess):'-'}</td></tr>`).join('') || '<tr><td colspan="8" class="empty-box">No payments made yet.</td></tr>'}</tbody></table></div>`;
 }
 function renderVendorCreditsPage(main) {
-  main.innerHTML = `<div class="o-hdr"><div class="o-title">Vendor Credits (${st.vendorCredits.length})</div><button class="btn-blue" onclick="openNewVendorCreditModal()">+ New Vendor Credit</button></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>DATE</th><th>CREDIT#</th><th>VENDOR</th><th>REASON</th><th>STATUS</th><th class="tr-r">BALANCE</th><th class="tr-r">ACTION</th></tr></thead><tbody>${st.vendorCredits.map(vc=>`<tr><td>${vc.date}</td><td class="a-blue">${vc.id}</td><td>${esc(getVendor(vc.vendorId).name)}</td><td>${esc(vc.reason)}</td><td><span class="pill ${vc.status.toLowerCase()}">${vc.status}</span></td><td class="tr-r" style="color:var(--green);font-weight:700">${fmt(vc.balance)}</td><td class="tr-r">${vc.balance>0?`<button class="btn-blue" style="padding:3px 8px;font-size:11px" onclick="openApplyCreditPicker('${vc.id}')">Apply to Bill</button>`:'Applied'}</td></tr>`).join('')}</tbody></table></div>`;
+  main.innerHTML = `<div class="o-hdr"><div class="o-title">Vendor Credits (${st.vendorCredits.length})</div><button class="btn-blue" onclick="openNewVendorCreditModal()">+ New Vendor Credit</button></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>DATE</th><th>CREDIT#</th><th>VENDOR</th><th>REASON</th><th>STATUS</th><th class="tr-r">BALANCE</th><th class="tr-r">ACTION</th></tr></thead><tbody>${st.vendorCredits.map(vc=>`<tr><td>${vc.date}</td><td class="a-blue">${vc.id}</td><td>${esc(getVendor(vc.vendorId).name)}</td><td>${esc(vc.reason)}</td><td><span class="pill ${vc.status.toLowerCase()}">${vc.status}</span></td><td class="tr-r" style="color:var(--green);font-weight:700">${fmt(vc.balance)}</td><td class="tr-r">${vc.balance>0?`<button class="btn-blue" style="padding:3px 8px;font-size:11px" onclick="openApplyCreditPicker('${vc.id}')">Apply to Bill</button>`:'Applied'}</td></tr>`).join('') || '<tr><td colspan="7" class="empty-box">No vendor credits yet.</td></tr>'}</tbody></table></div>`;
 }
 
-/* ==================== VENDOR & PO MODALS (WITH GSTIN GET DETAILS) ==================== */
+/* ==================== VENDOR & PO MODALS ==================== */
 function openVendorModal(editId = null) {
   const v = editId ? getVendor(editId) : { name:'', company:'', contact:'', email:'', phone:'', gstin:'', state:st.store.state, address:'', terms:'Net 15' };
   openModal(editId ? 'Edit Vendor' : 'New Vendor', `
@@ -1088,7 +1170,7 @@ function openVendorModal(editId = null) {
       <div class="fg s2">
         <label>GSTIN (15-Digit — Auto-Fill Details)</label>
         <div style="display:flex;gap:6px">
-          <input id="vm-g" value="${esc(v.gstin)}" maxlength="15" style="flex:1;text-transform:uppercase" placeholder="e.g. 27AAFCF1122K1Z1">
+          <input id="vm-g" value="${esc(v.gstin)}" maxlength="15" style="flex:1;text-transform:uppercase" placeholder="e.g. 19AAAAA0000A1Z5">
           <button type="button" class="btn-blue" onclick="fetchGstinDetails('vm-g','vm')">Get Details</button>
         </div>
         <div id="gst-fetch-status" style="font-size:11.5px;margin-top:2px"></div>
@@ -1114,13 +1196,15 @@ function saveVendorModal(editId) {
 
 let draftPOLines = [];
 function openNewPOModal(presetVendorId = null) {
-  const activeV = st.vendors.filter(v => v.status === 'Active'); if (!activeV.length) return toast('Create an active vendor first', 'err');
+  const activeV = st.vendors.filter(v => v.status === 'Active');
+  if (!activeV.length) return toast('Add a Vendor first under Purchases -> Vendors', 'err');
+  if (!st.items.length) return toast('Add Items first under Inventory -> Items', 'err');
   draftPOLines = [{ itemId: st.items[0].id, qty: 10, rate: st.items[0].purchaseRate, taxRate: st.items[0].taxRate }];
   openModal('New Purchase Order', `
     <div class="fg-2">
       <div class="fg"><label>Vendor</label><select id="po-v">${activeV.map(v=>`<option value="${v.id}" ${v.id===presetVendorId?'selected':''}>${esc(v.name)}</option>`).join('')}</select></div>
-      <div class="fg"><label>Expected Delivery</label><input id="po-exp" type="date" value="2026-12-09"></div>
-      <div class="fg"><label>Ref #</label><input id="po-ref" value="REF-${910+st.purchaseOrders.length}"></div>
+      <div class="fg"><label>Expected Delivery</label><input id="po-exp" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
+      <div class="fg"><label>Ref #</label><input id="po-ref" value="REF-${101+st.purchaseOrders.length}"></div>
       <div class="fg"><label>Discount (%)</label><input id="po-disc" type="number" value="0" oninput="renderDraftPOLines()"></div>
     </div>
     <div style="display:flex;justify-content:space-between;align-items:center"><b>Line Items</b><button class="btn-line" style="padding:3px 8px;font-size:11px" onclick="addDraftPOLine()">+ Add Row</button></div>
@@ -1128,7 +1212,7 @@ function openNewPOModal(presetVendorId = null) {
   `, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-line" onclick="saveNewPO('Draft')">Save Draft</button><button class="btn-blue" onclick="saveNewPO('Issued')">Save &amp; Issue</button>`, true);
   renderDraftPOLines();
 }
-function addDraftPOLine() { const it = st.items[1] || st.items[0]; draftPOLines.push({ itemId: it.id, qty: 5, rate: it.purchaseRate, taxRate: it.taxRate }); renderDraftPOLines(); }
+function addDraftPOLine() { const it = st.items[0]; draftPOLines.push({ itemId: it.id, qty: 5, rate: it.purchaseRate, taxRate: it.taxRate }); renderDraftPOLines(); }
 function updPOLine(i, f, v) { if (f === 'itemId') { const it = getItem(v); draftPOLines[i].itemId = v; draftPOLines[i].rate = it.purchaseRate; draftPOLines[i].taxRate = it.taxRate; } else draftPOLines[i][f] = parseFloat(v) || 0; renderDraftPOLines(); }
 function renderDraftPOLines() {
   const dp = parseFloat(document.getElementById('po-disc')?.value) || 0; let sub = 0, tax = 0;
@@ -1142,7 +1226,7 @@ function saveNewPO(status) {
   const vendorId = document.getElementById('po-v').value, dp = parseFloat(document.getElementById('po-disc').value) || 0;
   let sub = 0, tax = 0;
   const items = draftPOLines.map(l => { const it = getItem(l.itemId), s = l.qty * l.rate * (1 - dp / 100), t = s * (l.taxRate / 100); sub += s; tax += t; return { itemId: it.id, name: it.name, sku: it.sku, qty: l.qty, receivedQty: 0, rate: l.rate, taxRate: l.taxRate }; });
-  const id = 'PO-000' + (21 + st.purchaseOrders.length), total = +(sub + tax).toFixed(2);
+  const id = 'PO-000' + (1 + st.purchaseOrders.length), total = +(sub + tax).toFixed(2);
   st.purchaseOrders.unshift({ id, date: todayStr(), expectedDate: document.getElementById('po-exp').value, vendorId, ref: document.getElementById('po-ref').value, status, receivedStatus: 'Not Received', billedStatus: 'Not Billed', discountPct: dp, notes: '', items, subTotal: +sub.toFixed(2), tax: +tax.toFixed(2), total });
   closeModal(); goOffice('purchaseorders'); toast(`${id} saved`, 'ok');
 }
@@ -1169,25 +1253,27 @@ function saveReceive(poId) {
   });
   if (tq <= 0) return toast('Enter qty > 0', 'err');
   po.receivedStatus = po.items.every(l => (l.receivedQty || 0) >= l.qty) ? 'Received' : 'Partially Received';
-  const id = 'PR-000' + (11 + st.purchaseReceives.length);
+  const id = 'PR-000' + (1 + st.purchaseReceives.length);
   st.purchaseReceives.unshift({ id, date: todayStr(), poId: po.id, vendorId: po.vendorId, status: 'Received', billed: false, notes: '', items: rec, totalQty: tq });
   closeModal(); goOffice('purchasereceives'); toast(`${id}: +${tq} added to Stock`, 'ok');
 }
 function convertPOToBill(poId) {
-  const po = st.purchaseOrders.find(x => x.id === poId), id = 'BILL-' + (401 + st.bills.length);
+  const po = st.purchaseOrders.find(x => x.id === poId), id = 'BILL-' + (101 + st.bills.length);
   st.bills.unshift({ id, date: todayStr(), dueDate: todayStr(), vendorId: po.vendorId, poId: po.id, status: 'Open', items: JSON.parse(JSON.stringify(po.items)), subTotal: po.subTotal, tax: po.tax, total: po.total, paidAmount: 0, balance: po.total, notes: `From ${po.id}` });
   po.billedStatus = 'Billed'; goOffice('bills'); toast(`${id} created`, 'ok');
 }
 function convertReceiveToBill(prId) {
   const pr = st.purchaseReceives.find(x => x.id === prId); let s = 0, t = 0;
   pr.items.forEach(l => { const x = l.qty * l.rate; s += x; t += x * (l.taxRate / 100); });
-  const tot = +(s + t).toFixed(2), id = 'BILL-' + (401 + st.bills.length);
+  const tot = +(s + t).toFixed(2), id = 'BILL-' + (101 + st.bills.length);
   st.bills.unshift({ id, date: todayStr(), dueDate: todayStr(), vendorId: pr.vendorId, poId: pr.poId, status: 'Open', items: JSON.parse(JSON.stringify(pr.items)), subTotal: +s.toFixed(2), tax: +t.toFixed(2), total: tot, paidAmount: 0, balance: tot, notes: `From ${pr.id}` });
   pr.billed = true; goOffice('bills'); toast(`${id} created`, 'ok');
 }
 function openNewBillModal(vid = null) {
   const av = st.vendors.filter(v => v.status === 'Active');
-  openModal('New Vendor Bill', `<div class="fg-2"><div class="fg"><label>Vendor</label><select id="bl-v">${av.map(v=>`<option value="${v.id}" ${v.id===vid?'selected':''}>${esc(v.name)}</option>`).join('')}</select></div><div class="fg"><label>Bill#</label><input id="bl-no" value="BILL-${401+st.bills.length}"></div><div class="fg"><label>Item</label><select id="bl-it">${st.items.map(i=>`<option value="${i.id}">${esc(i.name.slice(0,32))}</option>`).join('')}</select></div><div class="fg"><label>Qty</label><input id="bl-q" type="number" value="10"></div></div>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="saveManualBill()">Save Open Bill</button>`);
+  if (!av.length) return toast('Add a Vendor first', 'err');
+  if (!st.items.length) return toast('Add Items first', 'err');
+  openModal('New Vendor Bill', `<div class="fg-2"><div class="fg"><label>Vendor</label><select id="bl-v">${av.map(v=>`<option value="${v.id}" ${v.id===vid?'selected':''}>${esc(v.name)}</option>`).join('')}</select></div><div class="fg"><label>Bill#</label><input id="bl-no" value="BILL-${101+st.bills.length}"></div><div class="fg"><label>Item</label><select id="bl-it">${st.items.map(i=>`<option value="${i.id}">${esc(i.name.slice(0,32))}</option>`).join('')}</select></div><div class="fg"><label>Qty</label><input id="bl-q" type="number" value="10"></div></div>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="saveManualBill()">Save Open Bill</button>`);
 }
 function saveManualBill() {
   const vendorId = document.getElementById('bl-v').value, it = getItem(document.getElementById('bl-it').value), qty = Math.max(1, parseFloat(document.getElementById('bl-q').value) || 1);
@@ -1200,10 +1286,11 @@ function markBillOpen(id) { st.bills.find(x => x.id === id).status = 'Open'; ren
 function printBillModal(id) { const b = st.bills.find(x => x.id === id); openModal(`Bill — ${b.id}`, `<div id="print-area" class="receipt a4"><b>${b.id}</b> — ${esc(getVendor(b.vendorId).name)}<div class="r-hr"></div>Total: <b>${fmt(b.total)}</b> | Balance: <b style="color:var(--red)">${fmt(b.balance)}</b></div>`, `<button class="btn-blue" onclick="window.print()">Print</button><button class="btn-line" onclick="closeModal()">Close</button>`, true); }
 
 function openRecordPaymentMadeModal(presetVid = null, presetBid = null) {
+  if (!st.vendors.length) return toast('Add a Vendor first', 'err');
   const vId = presetVid || st.vendors[0].id;
   const unpaid = st.bills.filter(b => b.vendorId === vId && (b.status === 'Open' || b.status === 'Partially Paid'));
   const tb = presetBid ? unpaid.find(b => b.id === presetBid) : unpaid[0];
-  openModal('Record Payment Made', `<div class="fg-2"><div class="fg"><label>Vendor</label><select id="pm-v" onchange="openRecordPaymentMadeModal(this.value)">${st.vendors.map(v=>`<option value="${v.id}" ${v.id===vId?'selected':''}>${esc(v.name)}</option>`).join('')}</select></div><div class="fg"><label>Bill</label><select id="pm-b">${unpaid.length?unpaid.map(b=>`<option value="${b.id}" ${tb&&b.id===tb.id?'selected':''}>${b.id} (${fmt(b.balance)})</option>`).join(''):'<option value="">Advance Credit</option>'}</select></div><div class="fg"><label>Amount (₹)</label><input id="pm-a" type="number" step="0.01" value="${tb?tb.balance:500}"></div><div class="fg"><label>Mode</label><select id="pm-m"><option>Bank Transfer</option><option>UPI</option><option>Cash</option></select></div><div class="fg s2"><label>Paid Through</label><select id="pm-t"><option>HDFC Bank</option><option>Petty Cash (Register Drawer)</option></select></div></div>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-green" onclick="savePaymentMade()">Save Payment</button>`);
+  openModal('Record Payment Made', `<div class="fg-2"><div class="fg"><label>Vendor</label><select id="pm-v" onchange="openRecordPaymentMadeModal(this.value)">${st.vendors.map(v=>`<option value="${v.id}" ${v.id===vId?'selected':''}>${esc(v.name)}</option>`).join('')}</select></div><div class="fg"><label>Bill</label><select id="pm-b">${unpaid.length?unpaid.map(b=>`<option value="${b.id}" ${tb&&b.id===tb.id?'selected':''}>${b.id} (${fmt(b.balance)})</option>`).join(''):'<option value="">Advance Credit</option>'}</select></div><div class="fg"><label>Amount (₹)</label><input id="pm-a" type="number" step="0.01" value="${tb?tb.balance:500}"></div><div class="fg"><label>Mode</label><select id="pm-m"><option>Bank Transfer</option><option>UPI</option><option>Cash</option></select></div><div class="fg s2"><label>Paid Through</label><select id="pm-t"><option>Bank Account</option><option>Petty Cash (Register Drawer)</option></select></div></div>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-green" onclick="savePaymentMade()">Save Payment</button>`);
 }
 function savePaymentMade() {
   const vendorId = document.getElementById('pm-v').value, billId = document.getElementById('pm-b').value, amt = Math.max(0, parseFloat(document.getElementById('pm-a').value) || 0);
@@ -1220,7 +1307,10 @@ function savePaymentMade() {
   st.paymentsMade.unshift({ id: 'PM-000' + (st.paymentsMade.length + 1), date: todayStr(), vendorId, billId, mode, paidThrough, ref: '', amount: amt, excess });
   closeModal(); render(); toast('Payment recorded', 'ok');
 }
-function openNewVendorCreditModal(vid = null) { openModal('New Vendor Credit', `<div class="fg-2"><div class="fg"><label>Vendor</label><select id="vc-v">${st.vendors.map(v=>`<option value="${v.id}" ${v.id===vid?'selected':''}>${esc(v.name)}</option>`).join('')}</select></div><div class="fg"><label>Amount (₹)</label><input id="vc-a" type="number" value="500"></div><div class="fg s2"><label>Reason</label><input id="vc-r" value="Purchase return"></div></div>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="const v=getVendor(document.getElementById('vc-v').value),a=parseFloat(document.getElementById('vc-a').value)||0;if(a>0){v.unusedCredits+=a;st.vendorCredits.unshift({id:'DN-00'+(st.vendorCredits.length+1),date:todayStr(),vendorId:v.id,ref:'RET',reason:document.getElementById('vc-r').value,total:a,balance:a,status:'Open'});}closeModal();goOffice('vendorcredits')">Save</button>`); }
+function openNewVendorCreditModal(vid = null) {
+  if (!st.vendors.length) return toast('Add a Vendor first', 'err');
+  openModal('New Vendor Credit', `<div class="fg-2"><div class="fg"><label>Vendor</label><select id="vc-v">${st.vendors.map(v=>`<option value="${v.id}" ${v.id===vid?'selected':''}>${esc(v.name)}</option>`).join('')}</select></div><div class="fg"><label>Amount (₹)</label><input id="vc-a" type="number" value="500"></div><div class="fg s2"><label>Reason</label><input id="vc-r" value="Purchase return"></div></div>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="const v=getVendor(document.getElementById('vc-v').value),a=parseFloat(document.getElementById('vc-a').value)||0;if(a>0){v.unusedCredits+=a;st.vendorCredits.unshift({id:'DN-00'+(st.vendorCredits.length+1),date:todayStr(),vendorId:v.id,ref:'RET',reason:document.getElementById('vc-r').value,total:a,balance:a,status:'Open'});}closeModal();goOffice('vendorcredits')">Save</button>`);
+}
 function applyVendorCreditToBill(billId) {
   const b = st.bills.find(x => x.id === billId), v = getVendor(b.vendorId), app = Math.min(b.balance, v.unusedCredits);
   if (app <= 0) return toast('No credits', 'warn');
@@ -1240,21 +1330,26 @@ function renderDashboard(main) {
   const rev = st.invoices.filter(i=>i.status!=='Void').reduce((s,i)=>s+i.summary.total,0);
   const rec = st.customers.reduce((s,c)=>s+(c.receivables||0),0);
   const pay = st.bills.filter(b=>b.status!=='Void'&&b.status!=='Draft').reduce((s,b)=>s+b.balance,0);
-  main.innerHTML = `<div class="o-hdr"><div class="o-title">Dashboard — ${esc(st.store.name)}</div><button class="btn-blue" onclick="goPos()">Open POS Billing</button></div><div class="o-scroll" style="padding:18px"><div class="kpi-4"><div class="kpi-c"><div class="kpi-l">Total Sales</div><div class="kpi-v" style="color:var(--blue)">${fmt(rev)}</div></div><div class="kpi-c"><div class="kpi-l">Receivables</div><div class="kpi-v" style="color:var(--amber)">${fmt(rec)}</div></div><div class="kpi-c"><div class="kpi-l">Vendor Payables</div><div class="kpi-v" style="color:var(--red)">${fmt(pay)}</div></div><div class="kpi-c"><div class="kpi-l">Sync Status</div><div class="kpi-v" style="font-size:15px;color:var(--green)">${esc(syncLabel)}</div></div></div></div>`;
+  main.innerHTML = `<div class="o-hdr"><div class="o-title">Dashboard — ${esc(st.store.name || 'Retail POS')}</div><div style="display:flex;gap:8px"><button class="btn-line" onclick="openItemModal()">+ Add Item</button><button class="btn-blue" onclick="goPos()">Open POS Billing</button></div></div><div class="o-scroll" style="padding:18px"><div class="kpi-4"><div class="kpi-c"><div class="kpi-l">Total Sales</div><div class="kpi-v" style="color:var(--blue)">${fmt(rev)}</div></div><div class="kpi-c"><div class="kpi-l">Receivables</div><div class="kpi-v" style="color:var(--amber)">${fmt(rec)}</div></div><div class="kpi-c"><div class="kpi-l">Vendor Payables</div><div class="kpi-v" style="color:var(--red)">${fmt(pay)}</div></div><div class="kpi-c"><div class="kpi-l">Storage &amp; Sync</div><div class="kpi-v" style="font-size:15px;color:var(--green)">${esc(syncLabel)}</div></div></div></div>`;
 }
 
 function renderItemsPage(main) {
   const list = st.itemFilter === 'Low Stock' ? st.items.filter(i => i.stock <= i.reorder) : st.items;
-  main.innerHTML = `<div class="o-hdr"><div class="o-title"><select onchange="st.itemFilter=this.value;render()" style="border:none;font-size:16px;font-weight:600"><option ${st.itemFilter==='Active Items'?'selected':''}>Active Items</option><option ${st.itemFilter==='Low Stock'?'selected':''}>Low Stock</option></select></div><div style="display:flex;gap:8px"><input placeholder="Search..." oninput="filterItemsDom(this.value)" style="width:180px;padding:5px 8px;font-size:12px"><button class="btn-blue" onclick="openItemModal()">+ New</button><button class="btn-line" onclick="exportCSV('items')">CSV</button></div></div>
-    <div class="o-scroll"><table class="o-tbl"><thead><tr><th>NAME</th><th>SKU</th><th class="tr-r">STOCK ON HAND</th><th class="tr-r">REORDER</th><th>BRAND</th><th class="tr-r">PURCHASE RATE</th><th class="tr-r">ACTION</th></tr></thead><tbody id="items-tbody">${list.map(it=>`<tr data-q="${esc((it.name+' '+it.sku+' '+it.brand).toLowerCase())}"><td><div style="display:flex;align-items:center;gap:10px"><img class="thumb" src="${it.img}" alt=""><span class="a-blue" onclick="openItemModal('${it.id}')">${esc(it.name)}</span></div></td><td>${esc(it.sku)}</td><td class="tr-r" style="${it.stock<=it.reorder?'color:var(--red);font-weight:700':''}">${Number(it.stock).toFixed(2)}</td><td class="tr-r">${it.reorder}</td><td>${esc(it.brand)}</td><td class="tr-r">${fmtRs(it.purchaseRate)}</td><td class="tr-r"><button class="btn-line" style="padding:3px 7px;font-size:11px" onclick="addCartItem('${it.id}');goPos()">+ POS</button></td></tr>`).join('')}</tbody></table></div>`;
+  main.innerHTML = `<div class="o-hdr"><div class="o-title"><select onchange="st.itemFilter=this.value;render()" style="border:none;font-size:16px;font-weight:600"><option ${st.itemFilter==='Active Items'?'selected':''}>Active Items (${st.items.length})</option><option ${st.itemFilter==='Low Stock'?'selected':''}>Low Stock</option></select></div><div style="display:flex;gap:8px"><input placeholder="Search..." oninput="filterItemsDom(this.value)" style="width:180px;padding:5px 8px;font-size:12px"><button class="btn-blue" onclick="openItemModal()">+ New Item</button><button class="btn-line" onclick="exportCSV('items')">CSV</button></div></div>
+    <div class="o-scroll"><table class="o-tbl"><thead><tr><th>NAME</th><th>SKU / BARCODE</th><th class="tr-r">STOCK ON HAND</th><th class="tr-r">REORDER</th><th>BRAND</th><th class="tr-r">SELLING RATE</th><th class="tr-r">ACTION</th></tr></thead><tbody id="items-tbody">${list.map(it=>`<tr data-q="${esc((it.name+' '+it.sku+' '+it.barcode+' '+it.brand).toLowerCase())}"><td><div style="display:flex;align-items:center;gap:10px"><img class="thumb" src="${it.img}" alt=""><span class="a-blue" onclick="openItemModal('${it.id}')">${esc(it.name)}</span></div></td><td>${esc(it.sku || it.barcode || '-')}</td><td class="tr-r" style="${it.stock<=it.reorder?'color:var(--red);font-weight:700':''}">${Number(it.stock).toFixed(2)}</td><td class="tr-r">${it.reorder}</td><td>${esc(it.brand||'-')}</td><td class="tr-r"><b>${fmtRs(it.sellingRate)}</b></td><td class="tr-r"><button class="btn-line" style="padding:3px 7px;font-size:11px" onclick="addCartItem('${it.id}');goPos()">+ POS</button></td></tr>`).join('') || '<tr><td colspan="7" class="empty-box">No items added yet. Click <b>+ New Item</b> to add your products.</td></tr>'}</tbody></table></div>`;
 }
-function filterItemsDom(q) { const s = q.toLowerCase(); document.querySelectorAll('#items-tbody tr').forEach(tr => tr.style.display = tr.dataset.q.includes(s) ? '' : 'none'); }
-function renderGroupsOrComposite(main, k) { const cats = [...new Set(st.items.map(i => i.category))]; main.innerHTML = `<div class="o-hdr"><div class="o-title">${k==='itemgroups'?'Item Groups':'Composite Items'}</div></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>Category</th><th class="tr-r">Items</th></tr></thead><tbody>${cats.map(c=>`<tr><td>${esc(c)}</td><td class="tr-r">${st.items.filter(i=>i.category===c).length}</td></tr>`).join('')}</tbody></table></div>`; }
+function filterItemsDom(q) { const s = q.toLowerCase(); document.querySelectorAll('#items-tbody tr').forEach(tr => tr.style.display = (tr.dataset.q || '').includes(s) ? '' : 'none'); }
+function renderGroupsOrComposite(main, k) { const cats = [...new Set(st.items.map(i => i.category))]; main.innerHTML = `<div class="o-hdr"><div class="o-title">${k==='itemgroups'?'Item Groups':'Composite Items'}</div></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>Category</th><th class="tr-r">Items</th></tr></thead><tbody>${cats.map(c=>`<tr><td>${esc(c)}</td><td class="tr-r">${st.items.filter(i=>i.category===c).length}</td></tr>`).join('') || '<tr><td colspan="2" class="empty-box">No categories yet.</td></tr>'}</tbody></table></div>`; }
 function renderPriceListsPage(main) { main.innerHTML = `<div class="o-hdr"><div class="o-title">Price Lists</div></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>Name</th><th class="tr-r">Action</th></tr></thead><tbody>${[['Standard Retail',''],['Wholesale (-10%)','Wholesale (-10%)'],['VIP (-5%)','VIP (-5%)']].map(([n,v])=>`<tr><td>${n}</td><td class="tr-r"><button class="btn-line" onclick="applyPriceListToPos('${v}')">Apply in POS</button></td></tr>`).join('')}</tbody></table></div>`; }
-function renderAdjustmentsPage(main) { main.innerHTML = `<div class="o-hdr"><div class="o-title">Inventory Adjustments</div><button class="btn-blue" onclick="openAdjModal()">+ Adjust</button></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>Ref</th><th>Date</th><th>Item</th><th>Reason</th><th class="tr-r">Qty</th></tr></thead><tbody>${st.adjustments.map(a=>`<tr><td>${a.id}</td><td>${a.date}</td><td>${esc(a.item)}</td><td>${esc(a.reason)}</td><td class="tr-r">${a.qtyChange}</td></tr>`).join('')}</tbody></table></div>`; }
+function renderAdjustmentsPage(main) { main.innerHTML = `<div class="o-hdr"><div class="o-title">Inventory Adjustments</div><button class="btn-blue" onclick="openAdjModal()">+ Adjust</button></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>Ref</th><th>Date</th><th>Item</th><th>Reason</th><th class="tr-r">Qty</th></tr></thead><tbody>${st.adjustments.map(a=>`<tr><td>${a.id}</td><td>${a.date}</td><td>${esc(a.item)}</td><td>${esc(a.reason)}</td><td class="tr-r">${a.qtyChange}</td></tr>`).join('') || '<tr><td colspan="5" class="empty-box">No stock adjustments yet.</td></tr>'}</tbody></table></div>`; }
 
 function renderCustomersPage(main) {
-  const list = st.customers.filter(c => c.id !== 'c0'), cur = st.customers.find(c => c.id === st.selectedCustId) || list[0];
+  const list = st.customers.filter(c => c.id !== 'c0');
+  if (!list.length) {
+    main.innerHTML = `<div class="o-hdr"><div class="o-title">Customers</div><button class="btn-blue" onclick="openCustModal()">+ New Customer</button></div><div class="empty-box">No named customers added yet (Walk-in Customer is always available at POS). Click <b>+ New Customer</b> to add regular or B2B customers.</div>`;
+    return;
+  }
+  const cur = list.find(c => c.id === st.selectedCustId) || list[0];
   main.innerHTML = `<div class="md-split"><div class="md-list"><div class="md-list-h"><span>All Customers</span><button class="btn-blue" style="padding:3px 8px" onclick="openCustModal()">+</button></div><div class="md-scroll">${list.map(c=>`<div class="md-row ${c.id===cur.id?'sel':''}" onclick="st.selectedCustId='${c.id}';render()"><div style="color:var(--blue);font-weight:500">${esc(c.name)}</div><div style="font-size:11.5px;color:var(--muted)">${fmtRs(c.receivables)}</div></div>`).join('')}</div></div><div class="md-detail"><div class="o-hdr"><div class="o-title">${esc(cur.name)}</div><div style="display:flex;gap:7px"><button class="btn-line" onclick="openCustModal('${cur.id}')">Edit</button><button class="btn-blue" onclick="billForCustomer('${cur.id}')">New Bill</button><button class="btn-green" onclick="openReceiveDueModal('${cur.id}')">Receive Due</button></div></div><div class="cust-2col"><div class="cust-c1"><b>${esc(cur.name)}</b><div style="color:var(--muted);font-size:12px;margin:4px 0 12px">${esc(cur.email)} • ${esc(cur.phone)}</div><div style="font-size:12px;color:var(--muted);white-space:pre-line">${esc(cur.address||'-')}</div><div style="font-size:12px;margin-top:10px">GSTIN: <b>${esc(cur.gstin||'Unregistered')}</b> • State: ${esc(cur.state)}</div></div><div class="cust-c2"><b>Receivables:</b> <span style="color:var(--red);font-weight:700">${fmtRs(cur.receivables)}</span><div style="margin-top:6px"><b>Unused Credits:</b> ${fmtRs(cur.credits)}</div></div></div></div></div>`;
 }
 function billForCustomer(cid) { st.shell = 'pos'; if (activePosTab().type !== 'invoice') addPosTab(); activePosTab().customerId = cid; render(); focusScan(); }
@@ -1263,7 +1358,7 @@ function renderPackagesPage(main, onlyShipped = false) {
   let rows = onlyShipped ? st.packages.filter(p => p.status !== 'NOT SHIPPED') : st.packages;
   if (!onlyShipped && st.pkgFilter !== 'All Packages') rows = rows.filter(p => p.status === st.pkgFilter);
   const stC = s => s === 'DELIVERED' ? 'var(--green)' : s === 'SHIPPED' ? 'var(--blue)' : 'var(--red)';
-  main.innerHTML = `<div class="o-hdr"><div class="o-title">${onlyShipped?'Shipments':'Packages'}</div><button class="btn-blue" onclick="openPkgModal()">+ New</button></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>DATE</th><th>PACKAGE#</th><th>SO#</th><th>STATUS</th><th>CUSTOMER</th><th class="tr-r">QTY</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r.date}</td><td class="a-blue">${r.pkgNo}</td><td>${r.so}</td><td style="font-weight:600;cursor:pointer;color:${stC(r.status)}" onclick="advancePkgStatus('${r.pkgNo}')">${r.status}</td><td>${esc(r.customer)}</td><td class="tr-r">${r.qty}</td></tr>`).join('')}</tbody></table></div>`;
+  main.innerHTML = `<div class="o-hdr"><div class="o-title">${onlyShipped?'Shipments':'Packages'}</div><button class="btn-blue" onclick="openPkgModal()">+ New</button></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>DATE</th><th>PACKAGE#</th><th>SO#</th><th>STATUS</th><th>CUSTOMER</th><th class="tr-r">QTY</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r.date}</td><td class="a-blue">${r.pkgNo}</td><td>${r.so}</td><td style="font-weight:600;cursor:pointer;color:${stC(r.status)}" onclick="advancePkgStatus('${r.pkgNo}')">${r.status}</td><td>${esc(r.customer)}</td><td class="tr-r">${r.qty}</td></tr>`).join('') || '<tr><td colspan="6" class="empty-box">No packages yet.</td></tr>'}</tbody></table></div>`;
 }
 function advancePkgStatus(no) { const p = st.packages.find(x => x.pkgNo === no); if (!p) return; p.status = p.status === 'NOT SHIPPED' ? 'SHIPPED' : p.status === 'SHIPPED' ? 'DELIVERED' : 'NOT SHIPPED'; render(); }
 
@@ -1274,26 +1369,35 @@ function renderReportsPage(main) {
     headers = ['VENDOR', 'POS', 'BILLED', 'PAID', 'BALANCE'];
     rows = st.vendors.map(v => { const vb = st.bills.filter(b=>b.vendorId===v.id&&b.status!=='Void'); const tot = vb.reduce((s,b)=>s+b.total,0), pd = vb.reduce((s,b)=>s+b.paidAmount,0); return [v.name, st.purchaseOrders.filter(p=>p.vendorId===v.id).length, fmtRs(tot), fmtRs(pd), fmtRs(tot-pd)]; });
   } else {
-    rows = st.reportSeed.map(r => [r.name, r.sku, r.qty.toFixed(2), fmtRs(r.amount), fmtRs(r.avg)]);
+    const map = {};
+    st.invoices.filter(i => i.status !== 'Void' && i.status !== 'Returned').forEach(inv => {
+      inv.items.forEach(l => {
+        const key = l.name;
+        if (!map[key]) map[key] = { name: l.name, sku: l.sku || '-', qty: 0, amount: 0 };
+        map[key].qty += Number(l.qty);
+        map[key].amount += Number(l.qty) * Number(l.rate) * (1 - (Number(l.discPct) || 0) / 100);
+      });
+    });
+    rows = Object.values(map).map(r => [r.name, r.sku, r.qty.toFixed(2), fmtRs(r.amount), fmtRs(r.qty > 0 ? r.amount / r.qty : 0)]);
   }
-  main.innerHTML = `<div class="o-hdr"><div class="o-title">${esc(rep)}</div><button class="btn-line" onclick="window.print()">Print</button></div><div class="o-scroll" style="padding:18px" id="print-area"><table class="o-tbl"><thead><tr>${headers.map((h,i)=>`<th class="${i>=2?'tr-r':''}">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((v,i)=>`<td class="${i>=2?'tr-r':''}">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  main.innerHTML = `<div class="o-hdr"><div class="o-title">${esc(rep)}</div><button class="btn-line" onclick="window.print()">Print</button></div><div class="o-scroll" style="padding:18px" id="print-area"><table class="o-tbl"><thead><tr>${headers.map((h,i)=>`<th class="${i>=2?'tr-r':''}">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((v,i)=>`<td class="${i>=2?'tr-r':''}">${esc(v)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${headers.length}" class="empty-box">No transactions recorded yet.</td></tr>`}</tbody></table></div>`;
 }
 
-function renderOrdersPage(main) { main.innerHTML = `<div class="o-hdr"><div class="o-title">Sales Orders</div></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>Order#</th><th>Date</th><th>Customer</th><th class="tr-r">Action</th></tr></thead><tbody>${st.salesOrders.map((o,i)=>`<tr><td>${o.id}</td><td>${o.date}</td><td>${esc(getCust(o.customerId).name)}</td><td class="tr-r"><button class="btn-blue" onclick="loadSOIntoPos(${i})">Load POS</button></td></tr>`).join('')}</tbody></table></div>`; }
-function renderInvoicesPage(main) { main.innerHTML = `<div class="o-hdr"><div class="o-title">Invoices (${st.invoices.length})</div><button class="btn-blue" onclick="goPos()">+ New Bill</button></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Status</th><th class="tr-r">Total</th><th class="tr-r">Action</th></tr></thead><tbody>${st.invoices.map(i=>`<tr><td class="a-blue" onclick="openReceiptModal('${i.id}')">${i.id}</td><td>${i.date}</td><td>${esc(i.customerName)}</td><td><span class="pill ${i.status.toLowerCase()}">${i.status}</span></td><td class="tr-r">${fmt(i.summary.total)}</td><td class="tr-r"><button class="btn-line" style="padding:3px 7px;font-size:11px" onclick="openReceiptModal('${i.id}')">Receipt</button></td></tr>`).join('')}</tbody></table></div>`; }
-function renderPaymentsPage(main) { const rows = []; st.invoices.filter(i=>i.status!=='Void').forEach(i=>i.payments.forEach((p,idx)=>rows.push({id:`PAY-${i.id.slice(-4)}-${idx+1}`,date:i.date,inv:i.id,cust:i.customerName,mode:p.mode,amt:p.amount}))); main.innerHTML = `<div class="o-hdr"><div class="o-title">Payments Received</div></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>Payment#</th><th>Date</th><th>Invoice</th><th>Customer</th><th>Mode</th><th class="tr-r">Amount</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r.id}</td><td>${r.date}</td><td>${r.inv}</td><td>${esc(r.cust)}</td><td>${r.mode}</td><td class="tr-r">${fmt(r.amt)}</td></tr>`).join('')}</tbody></table></div>`; }
-function renderReturnsPage(main) { main.innerHTML = `<div class="o-hdr"><div class="o-title">Sales Returns</div><button class="btn-blue" onclick="openQuickReturnModal()">+ Return</button></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>Return#</th><th>Invoice</th><th>Customer</th><th class="tr-r">Amount</th></tr></thead><tbody>${st.returns.map(r=>`<tr><td>${r.id}</td><td>${r.invId}</td><td>${esc(r.customer)}</td><td class="tr-r">${fmt(r.amount)}</td></tr>`).join('')||'<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted)">No returns yet.</td></tr>'}</tbody></table></div>`; }
-function renderCreditNotesPage(main) { main.innerHTML = `<div class="o-hdr"><div class="o-title">Credit Notes</div></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>CN#</th><th>Customer</th><th class="tr-r">Balance</th></tr></thead><tbody>${st.creditNotes.map(c=>`<tr><td>${c.id}</td><td>${esc(c.customer)}</td><td class="tr-r">${fmt(c.balance)}</td></tr>`).join('')}</tbody></table></div>`; }
-function renderConflictsPage(main) { main.innerHTML = `<div class="o-hdr"><div class="o-title">Sync Conflicts</div></div><div class="o-scroll" style="padding:30px;text-align:center;color:var(--muted)">No sync conflicts. Firestore persistentLocalCache merges offline edits automatically.</div>`; }
+function renderOrdersPage(main) { main.innerHTML = `<div class="o-hdr"><div class="o-title">Sales Orders</div></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>Order#</th><th>Date</th><th>Customer</th><th class="tr-r">Action</th></tr></thead><tbody>${st.salesOrders.map((o,i)=>`<tr><td>${o.id}</td><td>${o.date}</td><td>${esc(getCust(o.customerId).name)}</td><td class="tr-r"><button class="btn-blue" onclick="loadSOIntoPos(${i})">Load POS</button></td></tr>`).join('') || '<tr><td colspan="4" class="empty-box">No sales orders yet.</td></tr>'}</tbody></table></div>`; }
+function renderInvoicesPage(main) { main.innerHTML = `<div class="o-hdr"><div class="o-title">Invoices (${st.invoices.length})</div><button class="btn-blue" onclick="goPos()">+ New Bill</button></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Status</th><th class="tr-r">Total</th><th class="tr-r">Action</th></tr></thead><tbody>${st.invoices.map(i=>`<tr><td class="a-blue" onclick="openReceiptModal('${i.id}')">${i.id}</td><td>${i.date}</td><td>${esc(i.customerName)}</td><td><span class="pill ${i.status.toLowerCase()}">${i.status}</span></td><td class="tr-r">${fmt(i.summary.total)}</td><td class="tr-r"><button class="btn-line" style="padding:3px 7px;font-size:11px" onclick="openReceiptModal('${i.id}')">Receipt</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty-box">No invoices created yet.</td></tr>'}</tbody></table></div>`; }
+function renderPaymentsPage(main) { const rows = []; st.invoices.filter(i=>i.status!=='Void').forEach(i=>i.payments.forEach((p,idx)=>rows.push({id:`PAY-${i.id.slice(-4)}-${idx+1}`,date:i.date,inv:i.id,cust:i.customerName,mode:p.mode,amt:p.amount}))); main.innerHTML = `<div class="o-hdr"><div class="o-title">Payments Received</div></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>Payment#</th><th>Date</th><th>Invoice</th><th>Customer</th><th>Mode</th><th class="tr-r">Amount</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r.id}</td><td>${r.date}</td><td>${r.inv}</td><td>${esc(r.cust)}</td><td>${r.mode}</td><td class="tr-r">${fmt(r.amt)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty-box">No payments received yet.</td></tr>'}</tbody></table></div>`; }
+function renderReturnsPage(main) { main.innerHTML = `<div class="o-hdr"><div class="o-title">Sales Returns</div><button class="btn-blue" onclick="openQuickReturnModal()">+ Return</button></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>Return#</th><th>Invoice</th><th>Customer</th><th class="tr-r">Amount</th></tr></thead><tbody>${st.returns.map(r=>`<tr><td>${r.id}</td><td>${r.invId}</td><td>${esc(r.customer)}</td><td class="tr-r">${fmt(r.amount)}</td></tr>`).join('')||'<tr><td colspan="4" class="empty-box">No returns yet.</td></tr>'}</tbody></table></div>`; }
+function renderCreditNotesPage(main) { main.innerHTML = `<div class="o-hdr"><div class="o-title">Credit Notes</div></div><div class="o-scroll"><table class="o-tbl"><thead><tr><th>CN#</th><th>Customer</th><th class="tr-r">Balance</th></tr></thead><tbody>${st.creditNotes.map(c=>`<tr><td>${c.id}</td><td>${esc(c.customer)}</td><td class="tr-r">${fmt(c.balance)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty-box">No credit notes yet.</td></tr>'}</tbody></table></div>`; }
+function renderConflictsPage(main) { main.innerHTML = `<div class="o-hdr"><div class="o-title">Sync Conflicts</div></div><div class="empty-box">No sync conflicts. All offline changes are saved locally and merged automatically with Cloud Firestore when online.</div>`; }
 
 function renderSettingsPage(main) {
   const s = st.store;
   main.innerHTML = `
     <div class="o-hdr">
-      <div class="o-title">Preferences, Firebase Cloud Sync &amp; GSTIN API</div>
+      <div class="o-title">Store Preferences, Cloud Sync &amp; GSTIN API</div>
       <div style="display:flex;gap:8px">
         <button class="btn-line" onclick="backupJSON()">Backup JSON</button>
-        <button class="btn-red" onclick="factoryReset()">Reset Demo</button>
+        <button class="btn-red" onclick="clearAllStoreData()">Clear All Store Data</button>
         <button class="btn-blue" onclick="saveSettings()">Save Settings</button>
       </div>
     </div>
@@ -1301,21 +1405,25 @@ function renderSettingsPage(main) {
       <div style="border:1px solid var(--border);border-radius:6px;padding:14px;background:var(--bg-sub)">
         <div style="display:flex;justify-content:space-between;align-items:center">
           <div>
-            <b>Firebase Account &amp; Cloud Firestore (billingsoftwere)</b>
-            <div style="font-size:12px;color:var(--muted);margin-top:2px">${currentUser ? `Signed in: <b>${esc(currentUser.email)}</b> (UID: ${currentUser.uid.slice(0,10)}...)` : 'Currently running in Offline Local Store mode'}</div>
+            <b>Google Account &amp; Cloud Firestore (billingsoftwere)</b>
+            <div style="font-size:12px;color:var(--muted);margin-top:2px">Signed in: <b>${esc(currentUser?.email || '')}</b> • Status: <b>${esc(syncLabel)}</b></div>
           </div>
           <div style="display:flex;gap:8px">
-            ${currentUser ? `<button class="btn-blue" onclick="pushAllModulesToCloud();toast('Pushed to Firestore','ok')">Sync Now</button><button class="btn-red" onclick="signOutApp()">Sign Out</button>` : `<button class="btn-blue" onclick="document.getElementById('auth-screen').classList.remove('hidden')">Sign In with Google</button>`}
+            <button class="btn-blue" onclick="pushAllModulesToCloud();toast('Synced to Firestore','ok')">Sync Now</button>
+            <button class="btn-red" onclick="signOutApp()">Sign Out</button>
           </div>
         </div>
       </div>
 
       <div class="fg-2">
-        <div class="fg"><label>Store Name</label><input id="s-n" value="${esc(s.name)}"></div>
-        <div class="fg"><label>Store GSTIN</label><input id="s-g" value="${esc(s.gstin)}"></div>
+        <div class="fg"><label>Store Name *</label><input id="s-n" value="${esc(s.name)}"></div>
+        <div class="fg"><label>Cashier Name</label><input id="s-c" value="${esc(s.cashier)}"></div>
+        <div class="fg"><label>Store GSTIN</label><input id="s-g" value="${esc(s.gstin)}" maxlength="15" style="text-transform:uppercase"></div>
         <div class="fg"><label>Home State (CGST/SGST vs IGST)</label><input id="s-s" value="${esc(s.state)}"></div>
         <div class="fg"><label>Phone</label><input id="s-p" value="${esc(s.phone)}"></div>
-        <div class="fg s2"><label>Address</label><input id="s-a" value="${esc(s.address)}"></div>
+        <div class="fg"><label>Invoice Prefix</label><input id="s-pr" value="${esc(s.prefix)}"></div>
+        <div class="fg s2"><label>Store Address</label><input id="s-a" value="${esc(s.address)}"></div>
+        <div class="fg s2"><label>Receipt Footer</label><input id="s-ft" value="${esc(s.footer)}"></div>
         <div class="fg"><label>GSTIN Lookup API Provider</label><select id="s-gprov"><option value="gstinapi" ${s.gstApiProvider==='gstinapi'?'selected':''}>gstinapi.in</option><option value="appyflow" ${s.gstApiProvider==='appyflow'?'selected':''}>AppyFlow</option><option value="gstincheck" ${s.gstApiProvider==='gstincheck'?'selected':''}>GSTINCheck</option></select></div>
         <div class="fg"><label>GSTIN API Key (Optional for live auto-fill)</label><input id="s-gkey" type="password" value="${esc(s.gstApiKey||'')}" placeholder="Paste API key"></div>
       </div>
@@ -1324,13 +1432,16 @@ function renderSettingsPage(main) {
 function saveSettings() {
   const s = st.store;
   s.name = document.getElementById('s-n').value.trim() || s.name;
+  s.cashier = document.getElementById('s-c').value.trim() || s.cashier;
   s.gstin = document.getElementById('s-g').value.trim().toUpperCase();
   s.state = document.getElementById('s-s').value.trim();
   s.phone = document.getElementById('s-p').value.trim();
+  s.prefix = document.getElementById('s-pr').value.trim() || 'INV-00';
   s.address = document.getElementById('s-a').value.trim();
+  s.footer = document.getElementById('s-ft').value.trim();
   s.gstApiProvider = document.getElementById('s-gprov').value;
   s.gstApiKey = document.getElementById('s-gkey').value.trim();
-  render(); toast('Settings saved & synced', 'ok');
+  render(); toast('Settings saved locally & queued for cloud sync', 'ok');
 }
 
 /* ==================== SESSIONS & COMMON MODALS ==================== */
@@ -1342,6 +1453,10 @@ function sessionStats(ses) {
   return { total: +(cash + upi + card).toFixed(2), cash, upi, card, exp };
 }
 function renderSessionsBody(body) {
+  if (!st.sessions.length) {
+    body.innerHTML = `<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px"><div style="color:var(--muted)">No register session open yet.</div><button class="btn-blue" onclick="openStartSessionModal()">+ Start Register Session</button></div>`;
+    return;
+  }
   const ses = st.sessions.find(s => s.id === st.selectedSessionId) || st.sessions[0], ss = sessionStats(ses);
   body.innerHTML = `<div class="md-split"><div class="md-list"><div class="md-list-h"><span>Sessions</span>${!openSession()?`<button class="btn-blue" style="padding:3px 8px" onclick="openStartSessionModal()">+ Start</button>`:''}</div><div class="md-scroll">${st.sessions.map(s=>`<div class="md-row ${s.id===ses.id?'sel':''}" onclick="st.selectedSessionId='${s.id}';render()"><b>${s.id}</b> — ${s.status}<div style="font-size:11px;color:var(--muted)">${s.openedAt}</div></div>`).join('')}</div></div><div class="md-detail"><div class="o-hdr"><div class="o-title">${ses.id}</div><div style="display:flex;gap:8px">${ses.status==='Open'?`<button class="btn-line" onclick="openCashMove('Cash In')">+ Cash In</button><button class="btn-line" onclick="openCashMove('Cash Out')">- Cash Out</button><button class="btn-red" onclick="openCloseSession('${ses.id}')">Close</button>`:''}</div></div><div class="o-scroll" style="padding:18px"><div class="kpi-4"><div class="kpi-c"><div class="kpi-l">Total Sales</div><div class="kpi-v">${fmt(ss.total)}</div></div><div class="kpi-c"><div class="kpi-l">Expected Drawer</div><div class="kpi-v" style="color:var(--green)">${fmt(ss.exp)}</div></div><div class="kpi-c"><div class="kpi-l">Cash Out</div><div class="kpi-v" style="color:var(--red)">${fmt(ses.cashOut)}</div></div></div><table class="o-tbl" style="border:1px solid var(--border)"><thead><tr><th>Time</th><th>Type</th><th>Notes</th><th class="tr-r">Amount</th></tr></thead><tbody>${ses.activities.map(a=>`<tr><td>${a.time}</td><td>${a.type}</td><td>${esc(a.reason)}</td><td class="tr-r">${fmt(a.amount)}</td></tr>`).join('')}</tbody></table></div></div></div>`;
 }
@@ -1350,11 +1465,11 @@ function openModal(title, body, foot, wide = false) { modalOpen = true; document
 function closeModal() { modalOpen = false; document.getElementById('modal-bg').classList.remove('open'); focusScan(); }
 
 function openAccountModal() {
-  openModal('Account & Firebase Sync', `
-    <div><b>User:</b> ${currentUser ? esc(currentUser.displayName + ' (' + currentUser.email + ')') : 'Offline Local Mode'}</div>
-    <div><b>Project:</b> billingsoftwere (Cloud Firestore + Local Storage)</div>
-    <div><b>Status:</b> ${esc(syncLabel)}</div>
-  `, `${currentUser ? `<button class="btn-blue" onclick="pushAllModulesToCloud();closeModal()">Force Cloud Sync</button><button class="btn-red" onclick="closeModal();signOutApp()">Sign Out</button>` : `<button class="btn-blue" onclick="closeModal();document.getElementById('auth-screen').classList.remove('hidden')">Sign In with Google</button>`}<button class="btn-line" onclick="closeModal()">Close</button>`);
+  openModal('Account & Cloud Sync', `
+    <div><b>User:</b> ${esc((currentUser?.displayName || '') + ' (' + (currentUser?.email || '') + ')')}</div>
+    <div><b>Store:</b> ${esc(st.store.name || 'Not configured')}</div>
+    <div><b>Sync Status:</b> ${esc(syncLabel)}</div>
+  `, `<button class="btn-blue" onclick="pushAllModulesToCloud();closeModal()">Force Cloud Sync</button><button class="btn-red" onclick="closeModal();signOutApp()">Sign Out</button><button class="btn-line" onclick="closeModal()">Close</button>`);
 }
 function openSyncModal() { openAccountModal(); }
 
@@ -1363,11 +1478,11 @@ function openCustPicker() { openModal('Customer [F9]', `<div style="display:flex
 function openPriceListPicker() { openModal('Price List', ['', 'Wholesale (-10%)', 'VIP (-5%)'].map(p=>`<button class="btn-line" onclick="applyPriceListToPos('${p}')">${p||'Standard Retail'}</button>`).join(''), `<button class="btn-line" onclick="closeModal()">Close</button>`); }
 function applyPriceListToPos(pl) { st.shell = 'pos'; const tab = activePosTab(); if (tab.type === 'invoice') { tab.priceList = pl; tab.items.forEach(l => { const it = getItem(l.itemId); if (it) l.rate = applyPriceRule(it.sellingRate, pl); }); } closeModal(); render(); }
 function openDeliveryPicker() { openModal('Delivery Options', `<select id="dp-m"><option>In-Store Pickup</option><option>Home Delivery</option></select>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="activePosTab().deliveryMode=document.getElementById('dp-m').value;closeModal();render()">Save</button>`); }
-function openSalespersonPicker() { openModal('Salesperson', ['Amelia Burrows','Clarissa Armstrong','Ravi Kumar'].map(r=>`<button class="btn-line" onclick="activePosTab().salesperson='${r}';closeModal();render()">${r}</button>`).join(''), `<button class="btn-line" onclick="closeModal()">Close</button>`); }
+function openSalespersonPicker() { openModal('Salesperson', `<div class="fg"><label>Salesperson Name</label><input id="sp-n" value="${esc(activePosTab().salesperson || st.store.cashier)}"></div>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="activePosTab().salesperson=document.getElementById('sp-n').value.trim();closeModal();render()">Save</button>`); }
 function openBillDiscModal() { openModal('Bill Discount %', `<input id="bd-p" type="number" step="0.1" value="${activePosTab().billDiscPct}">`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="activePosTab().billDiscPct=parseFloat(document.getElementById('bd-p').value)||0;closeModal();render()">Apply</button>`); }
 function openTaxDetails() { const c = calcCart(activePosTab()); openModal('GST Split', `<div class="s-row"><span>Taxable</span><b>${fmt(c.subTotal)}</b></div>${c.interState?`<div class="s-row"><span>IGST</span><b>${fmt(c.igst)}</b></div>`:`<div class="s-row"><span>CGST</span><b>${fmt(c.cgst)}</b></div><div class="s-row"><span>SGST</span><b>${fmt(c.sgst)}</b></div>`}`, `<button class="btn-blue" onclick="closeModal()">Close</button>`); }
 function openHoldModal() { openModal('Held Carts', st.heldCarts.length ? st.heldCarts.map((h,i)=>`<div style="display:flex;justify-content:space-between;padding:8px;border:1px solid var(--border);border-radius:4px"><span><b>${h.id}</b> — ${fmt(h.total)}</span><button class="btn-blue" onclick="const x=st.heldCarts.splice(${i},1)[0];st.shell='pos';Object.assign(activePosTab(),x.snap,{id:activePosTab().id,title:activePosTab().title});closeModal();render()">Recall</button></div>`).join('') : 'No held carts.', `<button class="btn-line" onclick="closeModal()">Close</button>`); }
-function openSOModal() { openModal('Load SO', st.salesOrders.map((s,i)=>`<div style="display:flex;justify-content:space-between;padding:8px;border:1px solid var(--border);border-radius:4px"><span><b>${s.id}</b> — ${esc(getCust(s.customerId).name)}</span><button class="btn-blue" onclick="loadSOIntoPos(${i})">Load</button></div>`).join(''), `<button class="btn-line" onclick="closeModal()">Close</button>`); }
+function openSOModal() { openModal('Load SO', st.salesOrders.length ? st.salesOrders.map((s,i)=>`<div style="display:flex;justify-content:space-between;padding:8px;border:1px solid var(--border);border-radius:4px"><span><b>${s.id}</b> — ${esc(getCust(s.customerId).name)}</span><button class="btn-blue" onclick="loadSOIntoPos(${i})">Load</button></div>`).join('') : 'No sales orders yet.', `<button class="btn-line" onclick="closeModal()">Close</button>`); }
 function loadSOIntoPos(i) { const so = st.salesOrders[i]; st.shell = 'pos'; if (activePosTab().type !== 'invoice') addPosTab(); activePosTab().customerId = so.customerId; so.items.forEach(x => addCartItem(x.itemId, x.qty)); closeModal(); render(); }
 
 function openPaymentModal(mode) {
@@ -1382,28 +1497,62 @@ function finalizeSale(payments, status) {
   const tab = activePosTab(), cust = getCust(tab.customerId), c = calcCart(tab), id = st.store.prefix + st.store.nextInvNo++;
   tab.items.forEach(l => { const it = getItem(l.itemId); if (it) it.stock = Math.max(0, +(it.stock - l.qty).toFixed(2)); });
   if (status === 'Credit' && cust.id !== 'c0') cust.receivables = +(cust.receivables + c.total).toFixed(2);
-  st.invoices.unshift({ id, sessionId: openSession().id, date: todayStr(), customerId: cust.id, customerName: cust.name, salesperson: tab.salesperson || st.store.cashier, status, synced: !!currentUser, items: JSON.parse(JSON.stringify(tab.items)), summary: c, payments });
+  st.invoices.unshift({ id, sessionId: openSession().id, date: todayStr(), customerId: cust.id, customerName: cust.name, salesperson: tab.salesperson || st.store.cashier, status, synced: navigator.onLine, items: JSON.parse(JSON.stringify(tab.items)), summary: c, payments });
   tab.items = []; tab.billDiscPct = 0; tab.customerId = 'c0'; closeModal(); render(); openReceiptModal(id);
 }
 function openReceiptModal(invId) {
   const inv = st.invoices.find(i => i.id === invId); if (!inv) return;
-  openModal(`Receipt — ${inv.id}`, `<div id="print-area" class="receipt"><div style="text-align:center;font-weight:800">${esc(st.store.name)}</div><div class="r-hr"></div><div><b>${inv.id}</b> • ${inv.date}</div><div>${esc(inv.customerName)}</div><div class="r-hr"></div>${inv.items.map(l=>`<div style="display:flex;justify-content:space-between"><span>${esc(l.name.slice(0,22))} x${l.qty}</span><span>${fmt(l.qty*l.rate*(1-(l.discPct||0)/100))}</span></div>`).join('')}<div class="r-hr"></div><div style="display:flex;justify-content:space-between;font-weight:800"><span>TOTAL</span><span>${fmt(inv.summary.total)}</span></div></div>`, `<button class="btn-blue" onclick="window.print()">Print</button><button class="btn-line" onclick="closeModal()">Done</button>`);
+  openModal(`Receipt — ${inv.id}`, `<div id="print-area" class="receipt"><div style="text-align:center;font-weight:800">${esc(st.store.name || 'Retail POS')}</div>${st.store.address?`<div style="text-align:center;font-size:11px">${esc(st.store.address)}</div>`:''}${st.store.gstin?`<div style="text-align:center;font-size:11px">GSTIN: ${esc(st.store.gstin)}</div>`:''}<div class="r-hr"></div><div><b>${inv.id}</b> • ${inv.date}</div><div>${esc(inv.customerName)}</div><div class="r-hr"></div>${inv.items.map(l=>`<div style="display:flex;justify-content:space-between"><span>${esc(l.name.slice(0,22))} x${l.qty}</span><span>${fmt(l.qty*l.rate*(1-(l.discPct||0)/100))}</span></div>`).join('')}<div class="r-hr"></div><div style="display:flex;justify-content:space-between;font-weight:800"><span>TOTAL</span><span>${fmt(inv.summary.total)}</span></div>${st.store.footer?`<div class="r-hr"></div><div style="text-align:center;font-size:11px">${esc(st.store.footer)}</div>`:''}</div>`, `<button class="btn-blue" onclick="window.print()">Print</button><button class="btn-line" onclick="closeModal()">Done</button>`);
 }
 
-function openItemModal(editId = null) { const it = editId ? getItem(editId) : { name:'', sku:'ABC'+(310+st.items.length), brand:'Fresho', purchaseRate:100, sellingRate:120, stock:50, reorder:10 }; openModal(editId?'Edit Item':'New Item', `<div class="fg-2"><div class="fg s2"><label>Name</label><input id="im-n" value="${esc(it.name)}"></div><div class="fg"><label>SKU</label><input id="im-s" value="${esc(it.sku)}"></div><div class="fg"><label>Brand</label><input id="im-br" value="${esc(it.brand)}"></div><div class="fg"><label>Purchase Rate</label><input id="im-pr" type="number" value="${it.purchaseRate}"></div><div class="fg"><label>Selling Rate</label><input id="im-sr" type="number" value="${it.sellingRate}"></div><div class="fg"><label>Stock</label><input id="im-st" type="number" value="${it.stock}"></div><div class="fg"><label>Reorder</label><input id="im-re" type="number" value="${it.reorder}"></div></div>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="saveItem('${editId||''}')">Save</button>`); }
-function saveItem(editId) { const name = document.getElementById('im-n').value.trim(); if (!name) return; const d = { name, sku:document.getElementById('im-s').value.trim(), brand:document.getElementById('im-br').value.trim(), manufacturer:document.getElementById('im-br').value.trim(), account:'Sales', category:'Groceries', purchaseRate:parseFloat(document.getElementById('im-pr').value)||0, sellingRate:parseFloat(document.getElementById('im-sr').value)||0, stock:parseFloat(document.getElementById('im-st').value)||0, reorder:parseFloat(document.getElementById('im-re').value)||10, taxRate:12 }; if (editId) Object.assign(getItem(editId), d); else st.items.unshift({ id:'i'+Date.now(), barcode:'890'+Date.now().toString().slice(-4), img:thumb(name.slice(0,3).toUpperCase(),'#3f62e0'), ...d }); closeModal(); render(); }
-function openAdjModal() { openModal('Stock Adjustment', `<select id="aj-i">${st.items.map(i=>`<option value="${i.id}">${esc(i.name)} (${i.stock})</option>`).join('')}</select><div class="fg-2"><div class="fg"><label>Qty (+ / -)</label><input id="aj-q" type="number" value="10"></div><div class="fg"><label>Reason</label><input id="aj-r" value="Recount"></div></div>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="const it=getItem(document.getElementById('aj-i').value),q=parseFloat(document.getElementById('aj-q').value)||0;it.stock=Math.max(0,+(it.stock+q).toFixed(2));st.adjustments.unshift({id:'ADJ-'+(101+st.adjustments.length),date:todayStr(),item:it.name,reason:document.getElementById('aj-r').value,qtyChange:q});closeModal();render()">Save</button>`); }
+function openItemModal(editId = null) {
+  const it = editId ? getItem(editId) : { name:'', sku:'', barcode:'', brand:'', category:'General', purchaseRate:0, sellingRate:0, stock:0, reorder:5, taxRate:18 };
+  openModal(editId ? 'Edit Item' : 'New Item', `
+    <div class="fg-2">
+      <div class="fg s2"><label>Item Name *</label><input id="im-n" value="${esc(it.name)}" placeholder="Product name"></div>
+      <div class="fg"><label>SKU Code</label><input id="im-s" value="${esc(it.sku)}"></div>
+      <div class="fg"><label>Barcode</label><input id="im-bc" value="${esc(it.barcode||'')}"></div>
+      <div class="fg"><label>Category</label><input id="im-cat" value="${esc(it.category||'General')}"></div>
+      <div class="fg"><label>Brand</label><input id="im-br" value="${esc(it.brand)}"></div>
+      <div class="fg"><label>Purchase Rate (₹)</label><input id="im-pr" type="number" step="0.01" value="${it.purchaseRate}"></div>
+      <div class="fg"><label>Selling Rate (₹) *</label><input id="im-sr" type="number" step="0.01" value="${it.sellingRate}"></div>
+      <div class="fg"><label>Opening Stock</label><input id="im-st" type="number" step="any" value="${it.stock}"></div>
+      <div class="fg"><label>GST %</label><select id="im-tx">${[0,5,12,18,28].map(r=>`<option value="${r}" ${Number(it.taxRate)===r?'selected':''}>${r}%</option>`).join('')}</select></div>
+    </div>
+  `, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="saveItem('${editId||''}')">Save Item</button>`);
+}
+function saveItem(editId) {
+  const name = document.getElementById('im-n').value.trim(); if (!name) return toast('Item name required', 'err');
+  const d = {
+    name,
+    sku: document.getElementById('im-s').value.trim(),
+    barcode: document.getElementById('im-bc').value.trim(),
+    category: document.getElementById('im-cat').value.trim() || 'General',
+    brand: document.getElementById('im-br').value.trim(),
+    manufacturer: document.getElementById('im-br').value.trim(),
+    account: 'Sales',
+    purchaseRate: parseFloat(document.getElementById('im-pr').value) || 0,
+    sellingRate: parseFloat(document.getElementById('im-sr').value) || 0,
+    stock: parseFloat(document.getElementById('im-st').value) || 0,
+    reorder: 5,
+    taxRate: parseFloat(document.getElementById('im-tx').value) || 0
+  };
+  if (editId) Object.assign(getItem(editId), d);
+  else st.items.unshift({ id: 'i' + Date.now(), img: thumb(name.slice(0,3).toUpperCase(), '#3f62e0'), ...d });
+  closeModal(); render(); toast('Item saved', 'ok');
+}
+function openAdjModal() { if (!st.items.length) return toast('Add items first', 'err'); openModal('Stock Adjustment', `<select id="aj-i">${st.items.map(i=>`<option value="${i.id}">${esc(i.name)} (${i.stock})</option>`).join('')}</select><div class="fg-2"><div class="fg"><label>Qty (+ / -)</label><input id="aj-q" type="number" value="10"></div><div class="fg"><label>Reason</label><input id="aj-r" value="Stock recount"></div></div>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="const it=getItem(document.getElementById('aj-i').value),q=parseFloat(document.getElementById('aj-q').value)||0;it.stock=Math.max(0,+(it.stock+q).toFixed(2));st.adjustments.unshift({id:'ADJ-'+(101+st.adjustments.length),date:todayStr(),item:it.name,reason:document.getElementById('aj-r').value,qtyChange:q});closeModal();render()">Save</button>`); }
 function openCustModal(editId = null, pickPos = false) {
   const c = editId ? getCust(editId) : { name:'', email:'', phone:'', gstin:'', state:st.store.state, address:'' };
-  openModal(editId ? 'Edit Customer' : 'New Customer', `<div class="fg-2"><div class="fg s2"><label>GSTIN (Optional — Auto-Fill)</label><div style="display:flex;gap:6px"><input id="cm-g" value="${esc(c.gstin||'')}" maxlength="15" style="flex:1;text-transform:uppercase"><button type="button" class="btn-blue" onclick="fetchGstinDetails('cm-g','cm')">Get Details</button></div><div id="gst-fetch-status" style="font-size:11.5px;margin-top:2px"></div></div><div class="fg s2"><label>Name</label><input id="cm-n" value="${esc(c.name)}"></div><div class="fg"><label>Email</label><input id="cm-e" value="${esc(c.email)}"></div><div class="fg"><label>Phone</label><input id="cm-p" value="${esc(c.phone)}"></div><div class="fg"><label>State</label><input id="cm-st" value="${esc(c.state)}"></div><div class="fg s2"><label>Address</label><input id="cm-ad" value="${esc(c.address)}"></div></div>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="saveCust('${editId||''}',${pickPos})">Save</button>`);
+  openModal(editId ? 'Edit Customer' : 'New Customer', `<div class="fg-2"><div class="fg s2"><label>GSTIN (Optional — Auto-Fill)</label><div style="display:flex;gap:6px"><input id="cm-g" value="${esc(c.gstin||'')}" maxlength="15" style="flex:1;text-transform:uppercase"><button type="button" class="btn-blue" onclick="fetchGstinDetails('cm-g','cm')">Get Details</button></div><div id="gst-fetch-status" style="font-size:11.5px;margin-top:2px"></div></div><div class="fg s2"><label>Customer Name *</label><input id="cm-n" value="${esc(c.name)}"></div><div class="fg"><label>Email</label><input id="cm-e" value="${esc(c.email)}"></div><div class="fg"><label>Phone</label><input id="cm-p" value="${esc(c.phone)}"></div><div class="fg"><label>State</label><input id="cm-st" value="${esc(c.state)}"></div><div class="fg s2"><label>Address</label><input id="cm-ad" value="${esc(c.address)}"></div></div>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="saveCust('${editId||''}',${pickPos})">Save</button>`);
 }
-function saveCust(editId, pickPos) { const name = document.getElementById('cm-n').value.trim(); if (!name) return; const d = { name, email:document.getElementById('cm-e').value.trim(), phone:document.getElementById('cm-p').value.trim(), gstin:document.getElementById('cm-g').value.trim().toUpperCase(), state:document.getElementById('cm-st').value.trim()||st.store.state, address:document.getElementById('cm-ad').value.trim(), type:'Business', terms:'Due On Receipt' }; if (editId) Object.assign(getCust(editId), d); else { const id = 'c' + Date.now(); st.customers.push({ id, receivables:0, credits:0, loyalty:0, comments:[], ...d }); st.selectedCustId = id; if (pickPos) activePosTab().customerId = id; } closeModal(); render(); }
+function saveCust(editId, pickPos) { const name = document.getElementById('cm-n').value.trim(); if (!name) return toast('Customer name required', 'err'); const d = { name, email:document.getElementById('cm-e').value.trim(), phone:document.getElementById('cm-p').value.trim(), gstin:document.getElementById('cm-g').value.trim().toUpperCase(), state:document.getElementById('cm-st').value.trim()||st.store.state, address:document.getElementById('cm-ad').value.trim(), type:'Business', terms:'Due On Receipt' }; if (editId) Object.assign(getCust(editId), d); else { const id = 'c' + Date.now(); st.customers.push({ id, receivables:0, credits:0, loyalty:0, comments:[], ...d }); st.selectedCustId = id; if (pickPos) activePosTab().customerId = id; } closeModal(); render(); }
 function openReceiveDueModal(cid) { const c = getCust(cid); openModal('Receive Customer Payment', `<input id="rd-v" type="number" value="${c.receivables}">`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="const c=getCust('${cid}');c.receivables=Math.max(0,+(c.receivables-(parseFloat(document.getElementById('rd-v').value)||0)).toFixed(2));closeModal();render()">Record</button>`); }
-function openPkgModal() { openModal('New Package', `<div class="fg-2"><div class="fg"><label>Customer</label><input id="pk-c" value="Jessie Barrera"></div><div class="fg"><label>Qty</label><input id="pk-q" type="number" value="4"></div></div>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="st.packages.unshift({date:todayStr(),pkgNo:'PKG-000'+(st.packages.length+1),carrier:'Home Delivery',tracking:'',so:'SO0030',status:'NOT SHIPPED',shipDate:'',customer:document.getElementById('pk-c').value,qty:parseFloat(document.getElementById('pk-q').value)||1});closeModal();render()">Create</button>`); }
-function openQuickReturnModal() { const e = st.invoices.filter(i => i.status !== 'Void' && i.status !== 'Returned'); openModal('Sales Return', `<select id="qr-i">${e.map(i=>`<option value="${i.id}">${i.id} — ${esc(i.customerName)} (${fmt(i.summary.total)})</option>`).join('')}</select>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-red" onclick="const x=st.invoices.find(i=>i.id===document.getElementById('qr-i').value);if(x){x.status='Returned';x.items.forEach(l=>{const it=getItem(l.itemId);if(it)it.stock+=l.qty;});st.returns.unshift({id:'SR-'+(101+st.returns.length),invId:x.id,date:todayStr(),customer:x.customerName,mode:'Cash',amount:x.summary.total});}closeModal();render();toast('Returned','ok')">Confirm Return</button>`); }
+function openPkgModal() { openModal('New Package', `<div class="fg-2"><div class="fg"><label>Customer</label><input id="pk-c"></div><div class="fg"><label>Qty</label><input id="pk-q" type="number" value="1"></div></div>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="st.packages.unshift({date:todayStr(),pkgNo:'PKG-000'+(st.packages.length+1),carrier:'Home Delivery',tracking:'',so:'-',status:'NOT SHIPPED',shipDate:'',customer:document.getElementById('pk-c').value||'Walk-in',qty:parseFloat(document.getElementById('pk-q').value)||1});closeModal();render()">Create</button>`); }
+function openQuickReturnModal() { const e = st.invoices.filter(i => i.status !== 'Void' && i.status !== 'Returned'); if (!e.length) return toast('No invoices available to return', 'warn'); openModal('Sales Return', `<select id="qr-i">${e.map(i=>`<option value="${i.id}">${i.id} — ${esc(i.customerName)} (${fmt(i.summary.total)})</option>`).join('')}</select>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-red" onclick="const x=st.invoices.find(i=>i.id===document.getElementById('qr-i').value);if(x){x.status='Returned';x.items.forEach(l=>{const it=getItem(l.itemId);if(it)it.stock+=l.qty;});st.returns.unshift({id:'SR-'+(101+st.returns.length),invId:x.id,date:todayStr(),customer:x.customerName,mode:'Cash',amount:x.summary.total});}closeModal();render();toast('Returned','ok')">Confirm Return</button>`); }
 function openCashMove(type) { openModal(type, `<div class="fg"><label>Amount</label><input id="cmv" type="number"></div><div class="fg"><label>Reason</label><input id="cmr" value="${type}"></div>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="const a=parseFloat(document.getElementById('cmv').value)||0;if(a>0){const s=openSession();if('${type}'==='Cash In')s.cashIn+=a;else s.cashOut+=a;s.activities.unshift({time:new Date().toLocaleTimeString(),type:'${type}',reason:document.getElementById('cmr').value,amount:a});}closeModal();render()">Save</button>`); }
 function openCloseSession(sid) { const s = st.sessions.find(x => x.id === sid), ss = sessionStats(s); openModal(`Close ${sid}`, `<div class="s-row"><span>Expected Cash</span><b>${fmt(ss.exp)}</b></div><input id="csc" type="number" value="${ss.exp}">`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-red" onclick="const x=st.sessions.find(y=>y.id==='${sid}');x.countedClosing=parseFloat(document.getElementById('csc').value)||0;x.status='Closed';x.closedAt=todayStr();closeModal();render()">Close</button>`); }
-function openStartSessionModal() { openModal('Start Session', `<input id="osv" type="number" value="1000">`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="const v=parseFloat(document.getElementById('osv').value)||0,id='SES-'+(st.sessions.length+1);st.sessions.unshift({id,cashier:st.store.cashier,register:st.store.register,status:'Open',openedAt:todayStr(),closedAt:'-',prevClosure:0,openingCounted:v,cashIn:0,cashOut:0,cashRefunds:0,countedClosing:0,denominations:{},activities:[{time:new Date().toLocaleTimeString(),type:'Opening',reason:'Float',amount:v}]});st.selectedSessionId=id;closeModal();render()">Start</button>`); }
+function openStartSessionModal() { openModal('Start Session', `<input id="osv" type="number" value="0">`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="const v=parseFloat(document.getElementById('osv').value)||0,id='SES-'+(st.sessions.length+1);st.sessions.unshift({id,cashier:st.store.cashier,register:st.store.register,status:'Open',openedAt:todayStr(),closedAt:'-',prevClosure:0,openingCounted:v,cashIn:0,cashOut:0,cashRefunds:0,countedClosing:0,denominations:{},activities:[{time:new Date().toLocaleTimeString(),type:'Opening',reason:'Float',amount:v}]});st.selectedSessionId=id;closeModal();render()">Start</button>`); }
 function openShortcuts() { openModal('Shortcuts', `<div>F1 Cash • F2 Card • F3 UPI • F4 Credit Sale • F6 Clear Cart • F7 Hold • F9 Customer • F10 Scan • F12 Split • Ctrl+T New Tab</div>`, `<button class="btn-blue" onclick="closeModal()">Close</button>`); }
 
 function toggleLauncher(e) { e.stopPropagation(); const l = document.getElementById('launcher'), r = e.currentTarget.getBoundingClientRect(); l.style.left = Math.min(r.left, window.innerWidth - Math.min(572, window.innerWidth - 20)) + 'px'; l.classList.toggle('open'); }
@@ -1411,17 +1560,23 @@ function closeLauncher() { document.getElementById('launcher').classList.remove(
 document.addEventListener('click', closeLauncher);
 
 function exportCSV(which) {
-  const rows = which === 'items' ? [['Name','SKU','Stock','PurchaseRate','SellingRate'], ...st.items.map(i=>[i.name,i.sku,i.stock,i.purchaseRate,i.sellingRate])] : [['PO#','Date','Vendor','Status','Total'], ...st.purchaseOrders.map(p=>[p.id,p.date,getVendor(p.vendorId).name,p.status,p.total])];
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n')], { type:'text/csv' })); a.download = `zoho-pos-${which}.csv`; a.click();
+  const rows = which === 'items' ? [['Name','SKU','Barcode','Stock','PurchaseRate','SellingRate'], ...st.items.map(i=>[i.name,i.sku,i.barcode,i.stock,i.purchaseRate,i.sellingRate])] : [['PO#','Date','Vendor','Status','Total'], ...st.purchaseOrders.map(p=>[p.id,p.date,getVendor(p.vendorId).name,p.status,p.total])];
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n')], { type:'text/csv' })); a.download = `retail-pos-${which}.csv`; a.click();
 }
-function backupJSON() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(st, null, 2)], { type:'application/json' })); a.download = 'billingsoftwere-backup.json'; a.click(); }
-function factoryReset() { if (!confirm('Reset local demo data?')) return; localStorage.removeItem(localKey()); st = defaultState(); render(); toast('Reset complete', 'ok'); }
+function backupJSON() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(st, null, 2)], { type:'application/json' })); a.download = 'retail-pos-backup.json'; a.click(); }
+function clearAllStoreData() {
+  if (!confirm('Clear all store items, invoices, and settings to start fresh?')) return;
+  if (currentUser) localStorage.removeItem(localKey(currentUser.uid));
+  st = defaultState();
+  openFirstTimeSetup();
+  toast('Store cleared', 'ok');
+}
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && modalOpen) { e.preventDefault(); closeModal(); return; }
   if (e.key === 'F11') { e.preventDefault(); openShortcuts(); return; }
   if (e.ctrlKey && e.key.toLowerCase() === 't') { e.preventDefault(); addPosTab(); return; }
-  if (modalOpen || st.shell !== 'pos' || activePosTab().type !== 'invoice') return;
+  if (modalOpen || !st.store.setupDone || st.shell !== 'pos' || activePosTab().type !== 'invoice') return;
   if (e.key === 'F1') { e.preventDefault(); openPaymentModal('Cash'); }
   else if (e.key === 'F2') { e.preventDefault(); openPaymentModal('Card'); }
   else if (e.key === 'F3') { e.preventDefault(); openPaymentModal('UPI'); }
@@ -1435,16 +1590,14 @@ document.addEventListener('keydown', e => {
   else if (e.altKey && e.shiftKey && e.key.toLowerCase() === 'l') { e.preventDefault(); openPriceListPicker(); }
   else if (e.altKey && e.shiftKey && e.key.toLowerCase() === 'd') { e.preventDefault(); openDeliveryPicker(); }
 });
-
-render();
 </script>
 
-<!-- FIREBASE SDK v13.4.0 (GOOGLE AUTH + OFFLINE CLOUD FIRESTORE) -->
+<!-- FIREBASE SDK v13.4.0 (PERSISTENT LOCAL AUTH + OFFLINE CLOUD FIRESTORE) -->
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import {
   getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential,
-  onAuthStateChanged, signOut
+  setPersistence, browserLocalPersistence, onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
@@ -1462,6 +1615,8 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
+setPersistence(auth, browserLocalPersistence).catch(() => {});
+
 const db = initializeFirestore(app, {
   localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
 });
@@ -1470,6 +1625,7 @@ let unsubModules = null;
 
 window.fbBridge = {
   async signInGoogle() {
+    await setPersistence(auth, browserLocalPersistence);
     if (window.posAPI?.googleSignIn) {
       const { idToken } = await window.posAPI.googleSignIn();
       return signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
@@ -1504,7 +1660,6 @@ window.fbBridge = {
       });
     }, (err) => {
       console.error("Firestore listener error:", err);
-      toast("Firestore permission/setup error: " + err.message, "err");
     });
   }
 };

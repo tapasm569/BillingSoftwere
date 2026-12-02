@@ -1,6 +1,6 @@
 {
   "name": "billingsoftwere-pos",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Zoho POS Style Windows Billing & Inventory Software",
   "main": "main.js",
   "scripts": {
@@ -13,7 +13,7 @@
   },
   "build": {
     "appId": "com.billingsoftwere.pos",
-    "productName": "BillingSoftwere POS",
+    "productName": "Retail POS",
     "directories": {
       "output": "dist"
     },
@@ -35,10 +35,10 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "BillingSoftwere POS"
+      "shortcutName": "Retail POS"
     },
     "portable": {
-      "artifactName": "BillingSoftwere-POS-Portable-${version}.exe"
+      "artifactName": "Retail-POS-Portable-${version}.exe"
     }
   }
 }
