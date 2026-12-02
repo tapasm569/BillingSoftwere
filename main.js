@@ -4,13 +4,8 @@ const fs = require('fs');
 const http = require('http');
 const crypto = require('crypto');
 
-let oauthCfg = { clientId: '', clientSecret: '' };
-try {
-  oauthCfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'oauth-config.json'), 'utf8'));
-} catch (_) {}
-
-const GOOGLE_CLIENT_ID = oauthCfg.clientId || process.env.GOOGLE_CLIENT_ID || '';
-const GOOGLE_CLIENT_SECRET = oauthCfg.clientSecret || process.env.GOOGLE_CLIENT_SECRET || '';
+const GOOGLE_CLIENT_ID = "__GOOGLE_CLIENT_ID__";
+const GOOGLE_CLIENT_SECRET = "__GOOGLE_CLIENT_SECRET__";
 
 const APP_PORT = 48120;
 const OAUTH_PORT = 48123;
@@ -97,7 +92,7 @@ async function createWindow() {
 }
 
 ipcMain.handle('google-signin', () => {
-  if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
+  if (!GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID.startsWith("__") || !GOOGLE_CLIENT_SECRET || GOOGLE_CLIENT_SECRET.startsWith("__")) {
     return Promise.reject(
       new Error('Google Desktop OAuth secrets were not configured during build. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in GitHub Repository Secrets and rebuild.')
     );

@@ -25,13 +25,26 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Generate OAuth config from GitHub Secrets
+      - name: Inject Google OAuth Secrets into main.js
         shell: bash
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: |
-          node -e "require('fs').writeFileSync('oauth-config.json', JSON.stringify({ clientId: process.env.GOOGLE_CLIENT_ID || '', clientSecret: process.env.GOOGLE_CLIENT_SECRET || '' }))"
+          if [ -z "$GOOGLE_CLIENT_ID" ] || [ -z "$GOOGLE_CLIENT_SECRET" ]; then
+            echo "::error::GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET is missing in GitHub Secrets!"
+            exit 1
+          fi
+          node -e '
+            const fs = require("fs");
+            let code = fs.readFileSync("main.js", "utf8");
+            code = code.replace("__GOOGLE_CLIENT_ID__", process.env.GOOGLE_CLIENT_ID.trim());
+            code = code.replace("__GOOGLE_CLIENT_SECRET__", process.env.GOOGLE_CLIENT_SECRET.trim());
+            if (code.includes("__GOOGLE_CLIENT_ID__")) {
+              throw new Error("Failed to inject OAuth placeholders into main.js");
+            }
+            fs.writeFileSync("main.js", code, "utf8");
+          '
 
       - name: Build Windows Setup & Portable EXE
         env:
