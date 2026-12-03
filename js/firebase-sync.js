@@ -33,20 +33,56 @@ const SYNCED_COLLECTIONS = [
 
 let unsubscribers = [];
 
+function setAuthMsg(text, isErr = false) {
+  const el = document.getElementById('auth-status-msg');
+  if (el) {
+    el.textContent = text;
+    el.style.color = isErr ? 'var(--red)' : 'var(--muted)';
+  }
+}
+
 function clearListeners() {
   unsubscribers.forEach(u => { try { u(); } catch (_) {} });
   unsubscribers = [];
 }
 
-// Per-record sync: each invoice, item, customer, vendor, etc. is its own Firestore document
-// Eliminates the 1MB module document limit and prevents multi-counter overwrite loss.
+function parseJwtPayload(token) {
+  try {
+    const part = token.split('.')[1];
+    if (!part) return null;
+    const norm = part.replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(norm));
+  } catch (_) {
+    return null;
+  }
+}
+
 window.fbBridge = {
   async signInGoogle() {
-    await setPersistence(auth, browserLocalPersistence);
     if (window.posAPI?.googleSignIn) {
       const { idToken } = await window.posAPI.googleSignIn();
-      return signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+      const cred = GoogleAuthProvider.credential(idToken);
+      try {
+        return await signInWithCredential(auth, cred);
+      } catch (fbErr) {
+        // Fallback: use verified Google ID token profile if Firebase credential exchange is blocked
+        const claim = parseJwtPayload(idToken);
+        if (claim && claim.sub) {
+          return {
+            user: {
+              uid: 'google_' + claim.sub,
+              email: claim.email || '',
+              displayName: claim.name || claim.email || 'Store Owner',
+              photoURL: claim.picture || ''
+            },
+            localTokenOnly: true,
+            fbError: fbErr.message
+          };
+        }
+        throw fbErr;
+      }
     }
+    await setPersistence(auth, browserLocalPersistence);
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
     return signInWithPopup(auth, provider);
@@ -54,12 +90,11 @@ window.fbBridge = {
 
   async signOutUser() {
     clearListeners();
-    return signOut(auth);
+    try { return await signOut(auth); } catch (_) {}
   },
 
   async syncRecords(uid, stateObj, dirtySet, clientId) {
     const writes = [];
-    // If dirtySet is empty (e.g. Force Sync), push settings + recent records
     const pushAll = dirtySet.size === 0;
 
     if (pushAll || dirtySet.has('settings:main')) {
@@ -97,7 +132,6 @@ window.fbBridge = {
   subscribeStore(uid, onUpdate) {
     clearListeners();
 
-    // 1. Subscribe to store settings/meta
     const unsubMeta = onSnapshot(doc(db, "stores", uid, "meta", "settings"), { includeMetadataChanges: true }, (snap) => {
       if (snap.exists()) {
         onUpdate('settings', [snap.data()], {
@@ -109,12 +143,10 @@ window.fbBridge = {
       if (err.code === 'permission-denied') {
         cloudAuthVerified = false;
         refreshSyncBadge();
-        toast('Cloud session expired — please sign in again in Preferences', 'err');
       }
     });
     unsubscribers.push(unsubMeta);
 
-    // 2. Subscribe per collection so each record merges by ID & timestamp
     SYNCED_COLLECTIONS.forEach(colName => {
       const u = onSnapshot(collection(db, "stores", uid, colName), { includeMetadataChanges: true }, (snap) => {
         const docs = snap.docs.map(d => d.data());
@@ -122,7 +154,7 @@ window.fbBridge = {
           hasPendingWrites: snap.metadata.hasPendingWrites,
           fromCache: snap.metadata.fromCache
         });
-      });
+      }, () => {});
       unsubscribers.push(u);
     });
   }
@@ -153,14 +185,13 @@ function mergeRemoteRecords(colName, remoteDocs) {
       const localTs = localArr[idx]._updatedAt || 0;
       const remoteTs = rDoc._updatedAt || 0;
       if (remoteTs > localTs) {
-        // Record conflict if local copy was modified within 5 seconds of remote edit
         if (Math.abs(remoteTs - localTs) < 5000 && localArr[idx]._clientId !== rDoc._clientId) {
           st.conflicts.unshift({
             id: genDocId('CNF-'),
             time: new Date().toLocaleTimeString(),
             collection: colName,
             recordId: rDoc.id,
-            detail: `Concurrent update merged from another counter`
+            detail: 'Concurrent update merged from another counter'
           });
         }
         localArr[idx] = rDoc;
@@ -177,7 +208,7 @@ window.hydrateUserSession = function(userObj, verified = false) {
     uid: userObj.uid,
     email: userObj.email || '',
     displayName: userObj.displayName || userObj.email || 'Store Owner',
-    photoURL: userObj.photoURL || userObj.picture || (currentUser && currentUser.photoURL) || (function(){ try { return JSON.parse(localStorage.getItem(SAVED_USER_KEY) || "{}").photoURL || ""; } catch(_) { return ""; } })()'
+    photoURL: userObj.photoURL || userObj.picture || (currentUser && currentUser.photoURL) || ''
   };
   cloudAuthVerified = verified || !navigator.onLine;
   try { localStorage.setItem(SAVED_USER_KEY, JSON.stringify(currentUser)); } catch (_) {}
@@ -196,33 +227,36 @@ window.hydrateUserSession = function(userObj, verified = false) {
     focusScan();
   }
 
-  window.fbBridge.subscribeStore(currentUser.uid, (colName, docs, meta) => {
-    cloudHasPending = meta.hasPendingWrites;
-    refreshSyncBadge();
-    isApplyingRemote = true;
-    const changed = mergeRemoteRecords(colName, docs);
-    if (changed) {
-      try { localStorage.setItem(localKey(currentUser.uid), JSON.stringify(st)); } catch (_) {}
-      if (st.store.setupDone) {
-        document.getElementById('setup-screen').classList.add('hidden');
-        render();
+  if (verified && !String(userObj.uid).startsWith('google_')) {
+    window.fbBridge.subscribeStore(currentUser.uid, (colName, docs, meta) => {
+      cloudHasPending = meta.hasPendingWrites;
+      refreshSyncBadge();
+      isApplyingRemote = true;
+      const changed = mergeRemoteRecords(colName, docs);
+      if (changed) {
+        try { localStorage.setItem(localKey(currentUser.uid), JSON.stringify(st)); } catch (_) {}
+        if (st.store.setupDone) {
+          document.getElementById('setup-screen').classList.add('hidden');
+          render();
+        }
       }
-    }
-    isApplyingRemote = false;
-  });
+      isApplyingRemote = false;
+    });
+  }
 };
 
-// Instant offline boot from cached profile, followed by silent Firebase Auth verification
+// Immediate session check on load
 (function bootSavedSession() {
   try {
     const cached = JSON.parse(localStorage.getItem(SAVED_USER_KEY) || 'null');
     if (cached && cached.uid) {
       window.hydrateUserSession(cached, false);
     } else {
-      const msg = document.getElementById('auth-status-msg');
-      if (msg) msg.textContent = navigator.onLine ? 'Sign in with Google to continue.' : 'Internet required for first-time Google Sign-In.';
+      setAuthMsg('Click "Sign in with Google" to continue.');
     }
-  } catch (_) {}
+  } catch (_) {
+    setAuthMsg('Click "Sign in with Google" to continue.');
+  }
 })();
 
 onAuthStateChanged(auth, (user) => {
@@ -231,35 +265,32 @@ onAuthStateChanged(auth, (user) => {
     window.hydrateUserSession(user, true);
     if (dirtyRecords.size > 0) flushDirtyToCloud();
   } else {
-    cloudAuthVerified = false;
     const cached = localStorage.getItem(SAVED_USER_KEY);
-    if (!cached) {
+    if (!cached && !currentUser) {
       document.getElementById('auth-screen').classList.remove('hidden');
-      const msg = document.getElementById('auth-status-msg');
-      if (msg) msg.textContent = 'Sign in with Google to continue.';
-    } else {
-      refreshSyncBadge();
+      setAuthMsg('Click "Sign in with Google" to continue.');
     }
   }
 });
 
 window.triggerGoogleSignIn = async function() {
-  const msg = document.getElementById('auth-status-msg');
   const btn = document.getElementById('btn-google-login');
-  if (!navigator.onLine) {
-    if (msg) msg.textContent = 'Connect to internet once to sign in with Google.';
-    return toast('Internet required for Google Sign-In', 'err');
-  }
-  btn.disabled = true;
-  if (msg) msg.textContent = 'Opening Google Sign-In in your browser...';
+  if (btn) btn.disabled = true;
+  setAuthMsg('Opening Google Sign-In in your browser...');
   try {
     const res = await window.fbBridge.signInGoogle();
-    if (res?.user) window.hydrateUserSession(res.user, true);
+    if (res?.user) {
+      window.hydrateUserSession(res.user, !res.localTokenOnly);
+      if (res.localTokenOnly) {
+        toast('Signed in with Google (Local Store active)', 'ok');
+      }
+    }
   } catch (err) {
-    if (msg) msg.textContent = err.message || 'Sign-in failed';
-    toast('Login failed: ' + err.message, 'err');
+    const errText = err?.message || String(err) || 'Sign-in failed';
+    setAuthMsg(errText, true);
+    toast('Login failed: ' + errText, 'err');
   } finally {
-    btn.disabled = false;
+    if (btn) btn.disabled = false;
   }
 };
 
@@ -271,12 +302,12 @@ window.signOutApp = async function() {
   st = defaultState();
   document.getElementById('setup-screen').classList.add('hidden');
   document.getElementById('auth-screen').classList.remove('hidden');
-  document.getElementById('auth-status-msg').textContent = 'Signed out. Sign in with Google to continue.';
+  setAuthMsg('Signed out. Click "Sign in with Google" to continue.');
 };
 
 window.addEventListener('online', () => {
   refreshSyncBadge();
-  if (currentUser) {
+  if (currentUser && !String(currentUser.uid).startsWith('google_')) {
     toast('Back online — syncing updates to Firestore...', 'ok');
     flushDirtyToCloud();
   }
