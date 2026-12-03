@@ -52,5 +52,6 @@
     "portable": {
       "artifactName": "Retail-POS-Portable-${version}.exe"
     }
-  }
+  },
+  "salespersonOnly": false
 }
