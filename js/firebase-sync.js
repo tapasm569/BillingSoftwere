@@ -177,7 +177,7 @@ window.hydrateUserSession = function(userObj, verified = false) {
     uid: userObj.uid,
     email: userObj.email || '',
     displayName: userObj.displayName || userObj.email || 'Store Owner',
-    photoURL: userObj.photoURL || ''
+    photoURL: userObj.photoURL || userObj.picture || (currentUser && currentUser.photoURL) || (function(){ try { return JSON.parse(localStorage.getItem(SAVED_USER_KEY) || "{}").photoURL || ""; } catch(_) { return ""; } })()'
   };
   cloudAuthVerified = verified || !navigator.onLine;
   try { localStorage.setItem(SAVED_USER_KEY, JSON.stringify(currentUser)); } catch (_) {}

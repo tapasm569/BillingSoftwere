@@ -41,7 +41,6 @@ function applyPriceRule(base, priceListId) {
 
 function calcCart(tab) {
   const cust = getCust(tab.customerId);
-  // Case-insensitive state comparison so "west bengal" and "West Bengal" match properly
   const custStNorm = normState(cust.state);
   const storeStNorm = normState(st.store.state);
   const interState = Boolean(custStNorm && storeStNorm && custStNorm !== storeStNorm);
@@ -101,6 +100,7 @@ function render(dirtyHints = []) {
 
 function renderPosShell(root) {
   const tab = activePosTab();
+  const totalDueCount = st.invoices.filter(i => i.status !== 'Void' && (i.balanceDue || 0) > 0).length;
   root.innerHTML = `
     <header class="pos-topbar">
       <div class="pos-brand" onclick="toggleLauncher(event)" title="Open All Modules">
@@ -114,8 +114,8 @@ function renderPosShell(root) {
       </div>
       <div class="pos-right-tools">
         <button id="sync-chip-el" class="sync-chip ${syncState==='ok'?'':syncState}" onclick="openAccountModal()"><span class="dot"></span><span>${esc(syncLabel)}</span></button>
+        <button class="pos-pill-switch" onclick="goOffice('duetracker')">Due Tracker${totalDueCount ? ` (${totalDueCount})` : ''}</button>
         <button class="pos-pill-switch" onclick="goOffice('items')">Back Office</button>
-        <button class="pos-pill-switch" onclick="togglePosLayout()">${st.posLayout==='classic'?'Touch UI':'Classic UI'}</button>
         <button class="ico-btn" onclick="goPosSessions()" title="Sessions"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg></button>
         <button class="ico-btn" onclick="goOffice('settings')" title="Preferences"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
         <div class="avatar" onclick="openAccountModal()" title="${esc(currentUser?.email || '')}">${avatarHtml()}</div>
@@ -129,42 +129,23 @@ function renderPosShell(root) {
 }
 
 function renderInvoiceBody(body, tab) {
-  const c = calcCart(tab), cust = getCust(tab.customerId), isTouch = st.posLayout === 'touch';
+  const c = calcCart(tab), cust = getCust(tab.customerId);
   const activeItems = st.items.filter(i => i.status !== 'Inactive');
+  const plObj = getPriceListObj(tab.priceListId);
 
   const rows = tab.items.map((l, i) => {
     const lb = c.lines[i];
     return `<tr class="b-row" onclick="openEditLine(${i})"><td style="width:46px;color:var(--muted)">${i+1}</td><td><div class="b-name">${esc(l.name)}</div><div class="b-sku">SKU: ${esc(l.sku||'-')} | HSN: ${esc(l.hsn||'-')} | GST ${l.taxRate}%</div>${l.discPct>0?`<div class="b-disc">Disc. ${l.discPct}%</div>`:''}</td><td class="tr-r" style="width:95px">${fmt(l.rate)}</td><td class="tr-c" style="width:85px" onclick="event.stopPropagation()"><div class="q-wrap"><button class="q-btn" onclick="stepLineQty(${i},-1)">-</button><span>${l.qty}</span><button class="q-btn" onclick="stepLineQty(${i},1)">+</button></div></td><td class="tr-r" style="width:95px">${fmt(lb.discAmt)}</td><td class="tr-r" style="width:110px;font-weight:500">${fmt(lb.amt)}<button class="del-x" onclick="event.stopPropagation();removeLine(${i})">&times;</button></td></tr>`;
   }).join('');
 
-  // Index-based categories so apostrophes like "Men's Wear" never break HTML onclick handlers
-  const cats = ['All', ...new Set(activeItems.map(i => i.category || 'General'))];
-  const safeCatIdx = st.touchCatIdx < cats.length ? st.touchCatIdx : 0;
-  const selectedCat = cats[safeCatIdx];
-  const touchItems = selectedCat === 'All' ? activeItems : activeItems.filter(i => (i.category || 'General') === selectedCat);
-  const plObj = getPriceListObj(tab.priceListId);
-
   body.innerHTML = `
     <div class="pos-left">
-      ${!isTouch ? `
-        <div class="pos-scroll"><table class="bill-tbl"><thead><tr><th style="width:46px">S.NO.</th><th>NAME</th><th class="tr-r" style="width:95px">RATE (₹)</th><th class="tr-c" style="width:85px">QTY.</th><th class="tr-r" style="width:95px">DISC. (₹)</th><th class="tr-r" style="width:110px">AMOUNT (₹)</th></tr></thead>
-          <tbody>${rows}<tr class="scan-row"><td class="scan-sno">${tab.items.length+1}</td><td colspan="5" class="scan-rel"><input id="scan-inp" class="scan-inp" autocomplete="off" placeholder="${activeItems.length?'Type item name, SKU or scan barcode [F10]':'No items in inventory yet — click + Quick Item below or open Back Office -> Items'}"><div id="ac-pop" class="ac-pop"></div></td></tr></tbody></table></div>
-      ` : `
-        <div class="touch-split">
-          <div class="touch-grid-wrap">
-            <div class="touch-scan-bar">
-              <input id="scan-inp" class="scan-inp" style="background:#fff !important;border:1px solid var(--border-s) !important;padding:6px 10px" autocomplete="off" placeholder="Scan barcode or search item [F10]...">
-              <div id="ac-pop" class="ac-pop"></div>
-            </div>
-            <div class="touch-cats">${cats.map((ct, idx)=>`<button class="t-cat ${safeCatIdx===idx?'on':''}" onclick="setTouchCatIdx(${idx})">${esc(ct)}</button>`).join('')}</div>
-            ${touchItems.length ? `<div class="touch-cards">${touchItems.map(it=>`<button class="t-card" onclick="addCartItem('${it.id}')"><div style="display:flex;gap:7px;align-items:center"><img class="thumb" src="${it.img}" alt=""><div style="font-weight:600;font-size:12px">${esc(it.name.slice(0,28))}</div></div><div style="display:flex;justify-content:space-between;margin-top:8px"><span style="font-weight:700;color:var(--blue)">${fmt(it.sellingRate)}</span><span style="font-size:10.5px;color:${it.stock<=0?'var(--red)':'var(--muted)'}">Stock ${it.stock}</span></div></button>`).join('')}</div>` : `<div class="empty-box">No items in this category.</div>`}
-          </div>
-          <div class="touch-cart-wrap">
-            <div style="padding:8px 12px;border-bottom:1px solid var(--border);font-weight:700;font-size:12px">Cart Items (${tab.items.length})</div>
-            ${tab.items.map((l, i) => `<div style="padding:8px 12px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;cursor:pointer" onclick="openEditLine(${i})"><div><div style="font-weight:600;font-size:12px">${esc(l.name.slice(0,24))}</div><div style="font-size:11px;color:var(--muted)">${l.qty} x ${fmt(l.rate)}</div></div><div style="font-weight:700">${fmt(c.lines[i].amt)}</div></div>`).join('') || '<div class="empty-box" style="font-size:12px">Tap an item or scan barcode</div>'}
-          </div>
-        </div>
-      `}
+      <div class="pos-scroll">
+        <table class="bill-tbl">
+          <thead><tr><th style="width:46px">S.NO.</th><th>NAME</th><th class="tr-r" style="width:95px">RATE (₹)</th><th class="tr-c" style="width:85px">QTY.</th><th class="tr-r" style="width:95px">DISC. (₹)</th><th class="tr-r" style="width:110px">AMOUNT (₹)</th></tr></thead>
+          <tbody>${rows}<tr class="scan-row"><td class="scan-sno">${tab.items.length+1}</td><td colspan="5" class="scan-rel"><input id="scan-inp" class="scan-inp" autocomplete="off" placeholder="${activeItems.length?'Type item name, SKU or scan barcode [F10]':'No items in inventory yet — click + Quick Item below or open Back Office -> Items'}"><div id="ac-pop" class="ac-pop"></div></td></tr></tbody>
+        </table>
+      </div>
       <div class="pos-footer">
         <button class="pf-btn" onclick="clearActiveCart()"><svg viewBox="0 0 24 24"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg><span>Clear <span class="k-tag">[F6]</span></span></button>
         <button class="pf-btn" onclick="holdActiveCart()"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg><span>Hold <span class="k-tag">[F7]</span></span></button>
@@ -206,9 +187,9 @@ function renderInvoiceBody(body, tab) {
         <div class="pay-3x2">
           <button class="pay-opt" onclick="openPaymentModal('Card')">Card [Alt+2]</button>
           <button class="pay-opt" onclick="openPaymentModal('UPI')">UPI [Alt+3]</button>
-          <button class="pay-opt" onclick="openPaymentModal('Credit Sale')">Credit [Alt+4]</button>
+          <button class="pay-opt" onclick="openPartialDueModal()">Partial / Due</button>
+          <button class="pay-opt" onclick="openPaymentModal('Credit Sale')">Full Credit</button>
           <button class="pay-opt" onclick="openPaymentModal('Paytm')">Paytm</button>
-          <button class="pay-opt" onclick="openPaymentModal('Bank Transfer')">Bank</button>
           <button class="pay-opt" onclick="openMorePayModal()">Split [F12]</button>
         </div>
       </div>
@@ -249,8 +230,6 @@ function drawAcPop(pop) {
 }
 
 function focusScan() { if (!modalOpen && st.shell === 'pos' && activePosTab().type === 'invoice') setTimeout(() => document.getElementById('scan-inp')?.focus(), 20); }
-function togglePosLayout() { st.posLayout = st.posLayout === 'classic' ? 'touch' : 'classic'; render(); focusScan(); }
-function setTouchCatIdx(idx) { st.touchCatIdx = idx; render(); }
 
 function addCartItem(itemId, qty = 1) {
   const it = getItem(itemId); if (!it) return;
@@ -259,7 +238,6 @@ function addCartItem(itemId, qty = 1) {
   const currentQtyInCart = ex ? Number(ex.qty) : 0;
   const nextQty = +(currentQtyInCart + qty).toFixed(3);
 
-  // Stock check instead of silent clamping
   if (it.stock <= 0 || nextQty > it.stock) {
     if (!st.store.allowNegativeStock) {
       toast(`Out of stock: ${it.name} (Available: ${it.stock} ${it.unit||'PCS'})`, 'err');
@@ -301,6 +279,103 @@ function holdActiveCart() {
   st.heldCarts.unshift({ id: genDocId('HOLD-'), time: new Date().toLocaleTimeString(), customer: getCust(tab.customerId).name, total: calcCart(tab).total, snap: JSON.parse(JSON.stringify(tab)) });
   tab.items = []; tab.billDiscPct = 0; tab.redeemPoints = 0; tab.useCredits = 0;
   toast('Cart held', 'ok'); render(); focusScan();
+}
+
+/* ==================== PARTIAL / DUE PAYMENT FLOW ==================== */
+function openPartialDueModal() {
+  if (!openSession()) { toast('Open a Register Session first', 'err'); goPosSessions(); return; }
+  const tab = activePosTab(); if (!tab.items.length) return toast('Cart is empty', 'warn');
+  const c = calcCart(tab), cust = getCust(tab.customerId);
+  if (cust.id === 'c0') {
+    toast('Select a Customer [F9] to track due balance later', 'warn');
+    openCustPicker();
+    return;
+  }
+  const defPaid = +(c.total * 0.6).toFixed(2);
+  openModal(`Partial Payment & Due — ${cust.name}`, `
+    <div class="s-row" style="font-size:15px;font-weight:700"><span>Total Bill Amount</span><span style="color:var(--blue)">${fmt(c.total)}</span></div>
+    <div class="fg-2">
+      <div class="fg"><label>Paid Now (₹)</label><input id="pd-paid" type="number" min="0" max="${c.total}" step="0.01" value="${defPaid}" oninput="updatePartialDueCalc(${c.total})"></div>
+      <div class="fg"><label>Payment Mode for Paid Now</label><select id="pd-mode"><option>Cash</option><option>UPI</option><option>Card</option><option>Bank Transfer</option></select></div>
+    </div>
+    <div class="s-row" style="background:var(--bg-sub);padding:10px;border-radius:5px;font-weight:700"><span>Due Balance (Pay Later)</span><span id="pd-due" style="color:var(--red)">${fmt(+(c.total - defPaid).toFixed(2))}</span></div>
+    <div class="fg"><label>Due Date / Note (Optional)</label><input id="pd-note" placeholder="e.g. Will pay balance in 7 days"></div>
+  `, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="submitPartialDueSale(${c.total})">Save Bill &amp; Track Due</button>`);
+  setTimeout(() => { const el = document.getElementById('pd-paid'); if (el) { el.focus(); el.select(); } }, 30);
+}
+
+function updatePartialDueCalc(total) {
+  const paid = Math.max(0, parseFloat(document.getElementById('pd-paid')?.value) || 0);
+  const due = +(total - paid).toFixed(2);
+  const el = document.getElementById('pd-due');
+  if (!el) return;
+  if (due < 0) {
+    el.style.color = 'var(--amber)';
+    el.textContent = `Overpaid by ${fmt(Math.abs(due))}`;
+  } else {
+    el.style.color = 'var(--red)';
+    el.textContent = fmt(due);
+  }
+}
+
+function submitPartialDueSale(total) {
+  const paidNow = parseFloat(document.getElementById('pd-paid')?.value);
+  if (!Number.isFinite(paidNow) || paidNow < 0 || paidNow > total + 0.005) {
+    return toast(`Paid Now must be between ₹0.00 and ${fmt(total)}`, 'err');
+  }
+  const actualPaid = +Math.min(total, paidNow).toFixed(2);
+  const dueAmt = +(total - actualPaid).toFixed(2);
+  const mode = document.getElementById('pd-mode').value;
+  const note = document.getElementById('pd-note').value.trim();
+
+  if (dueAmt <= 0.005) {
+    finalizeSale([{ mode, amount: total, tendered: total, change: 0, ref: note || mode }], 'Paid');
+    return;
+  }
+
+  const tab = activePosTab(), cust = getCust(tab.customerId), c = calcCart(tab);
+  const id = genDocId(st.store.prefix || 'INV-');
+  const dirtyHints = [];
+
+  tab.items.forEach(l => {
+    const it = getItem(l.itemId);
+    if (it) {
+      it.stock = +(it.stock - l.qty).toFixed(2);
+      if (!st.store.allowNegativeStock && it.stock < 0) it.stock = 0;
+      dirtyHints.push(['items', it.id]);
+    }
+  });
+
+  cust.receivables = +(Number(cust.receivables || 0) + dueAmt).toFixed(2);
+  if (st.store.loyaltyEarnPct > 0 && actualPaid > 0) {
+    cust.loyalty = (cust.loyalty || 0) + Math.floor(actualPaid * (st.store.loyaltyEarnPct / 100));
+  }
+  dirtyHints.push(['customers', cust.id]);
+
+  const payments = [];
+  if (actualPaid > 0) payments.push({ mode, amount: actualPaid, tendered: actualPaid, change: 0, ref: note || 'Partial Paid' });
+  payments.push({ mode: 'Due Balance', amount: dueAmt, ref: note || 'Pay Later' });
+
+  st.invoices.unshift({
+    id, sessionId: openSession().id, date: todayStr(), dateISO: todayISO(),
+    customerId: cust.id, customerName: cust.name, customerGstin: cust.gstin || '',
+    customerState: cust.state || st.store.state,
+    salesperson: tab.salesperson || st.store.cashier,
+    status: actualPaid > 0 ? 'Partially Paid' : 'Credit',
+    paidAmount: actualPaid,
+    balanceDue: dueAmt,
+    dueNote: note,
+    items: JSON.parse(JSON.stringify(tab.items)),
+    summary: c,
+    payments
+  });
+  dirtyHints.push(['invoices', id]);
+
+  tab.items = []; tab.billDiscPct = 0; tab.redeemPoints = 0; tab.useCredits = 0; tab.customerId = 'c0';
+  closeModal();
+  render(dirtyHints);
+  toast(`Saved ${id}: Paid ${fmt(actualPaid)}, Due ${fmt(dueAmt)}`, 'warn');
+  openReceiptModal(id);
 }
 
 /* ==================== VALIDATED LINE EDIT, PAYMENTS, RETURNS & VOID ==================== */
@@ -453,8 +528,7 @@ function finalizeSale(payments, status) {
     if (status === 'Credit') {
       cust.receivables = +(cust.receivables + c.total).toFixed(2);
     } else if (st.store.loyaltyEarnPct > 0) {
-      const earned = Math.floor(c.total * (st.store.loyaltyEarnPct / 100));
-      cust.loyalty = (cust.loyalty || 0) + earned;
+      cust.loyalty = (cust.loyalty || 0) + Math.floor(c.total * (st.store.loyaltyEarnPct / 100));
     }
     dirtyHints.push(['customers', cust.id]);
   }
@@ -479,7 +553,6 @@ function finalizeSale(payments, status) {
   openReceiptModal(id);
 }
 
-/* ==================== PARTIAL & FULL RETURNS + INVOICE VOID ==================== */
 function openPartialReturnModal(presetInvId = null) {
   const eligible = st.invoices.filter(i => i.status !== 'Void' && i.status !== 'Returned');
   if (!eligible.length) return toast('No eligible invoices to return', 'warn');
@@ -529,7 +602,6 @@ function processSalesReturn(invId) {
   const allReturned = inv.items.every(l => (l.returnedQty || 0) >= l.qty - 0.001);
   inv.status = allReturned ? 'Returned' : 'Partially Returned';
 
-  // Adjust customer credit balance or create Credit Note
   const cust = getCust(inv.customerId);
   if (inv.balanceDue > 0 && cust.id !== 'c0') {
     const dueReduce = Math.min(inv.balanceDue, refundAmt);
@@ -583,7 +655,6 @@ function voidInvoice(invId) {
   toast(`Invoice ${inv.id} voided`, 'warn');
 }
 
-/* ==================== COMPLETE GST THERMAL & A4 RECEIPT ==================== */
 function openReceiptModal(invId) {
   const inv = st.invoices.find(i => i.id === invId); if (!inv) return;
   const s = inv.summary || {};
@@ -619,7 +690,8 @@ function openReceiptModal(invId) {
       <div class="r-hr"></div>
       <div class="r-row" style="font-weight:800;font-size:14px"><span>GRAND TOTAL</span><span>${fmt(s.total)}</span></div>
       <div class="r-hr"></div>
-      ${(inv.payments || []).map(p => `<div class="r-row"><span>Paid (${esc(p.mode)})</span><span>${fmt(p.amount)}</span></div>${p.change > 0 ? `<div class="r-row" style="font-size:11px"><span>Tendered: ${fmt(p.tendered)}</span><span>Change: ${fmt(p.change)}</span></div>` : ''}`).join('')}
+      ${(inv.payments || []).map(p => `<div class="r-row"><span>${esc(p.mode)}</span><span>${fmt(p.amount)}</span></div>${p.change > 0 ? `<div class="r-row" style="font-size:11px"><span>Tendered: ${fmt(p.tendered)}</span><span>Change: ${fmt(p.change)}</span></div>` : ''}`).join('')}
+      ${(inv.balanceDue || 0) > 0 ? `<div class="r-row" style="font-weight:700;color:#b91c1c;margin-top:4px"><span>DUE BALANCE</span><span>${fmt(inv.balanceDue)}</span></div>` : ''}
       ${st.store.footer?`<div class="r-hr"></div><div style="text-align:center;font-size:11px">${esc(st.store.footer)}</div>`:''}
     </div>
   `, `<button class="btn-blue" onclick="printReceiptArea()">Print Invoice</button>${inv.status!=='Void'?`<button class="btn-red" onclick="voidInvoice('${inv.id}')">Void Invoice</button>`:''}<button class="btn-line" onclick="closeModal()">Done</button>`, paper === 'a4');
@@ -633,7 +705,6 @@ function printReceiptArea() {
   }
 }
 
-/* ==================== PICKERS, CREDITS/LOYALTY & PIN LOCK ==================== */
 function openCustPicker() {
   openModal('Select Customer [F9]', `<div style="display:flex;flex-direction:column;gap:6px;max-height:290px;overflow-y:auto">${st.customers.map(c=>`<div style="padding:8px;border:1px solid var(--border);border-radius:4px;cursor:pointer;display:flex;justify-content:space-between" onclick="activePosTab().customerId='${c.id}';activePosTab().redeemPoints=0;activePosTab().useCredits=0;closeModal();render()"><div><b style="color:var(--blue)">${esc(c.name)}</b><div style="font-size:11px;color:var(--muted)">${esc(c.phone||'')} • Credits: ${fmt(c.credits)} • Pts: ${c.loyalty||0}</div></div><span>Due: ${fmtRs(c.receivables)}</span></div>`).join('')}</div>`, `<button class="btn-blue" onclick="openCustModal(null,true)">+ New Customer</button><button class="btn-line" onclick="closeModal()">Close</button>`);
 }

@@ -1,11 +1,11 @@
 const CLIENT_ID = 'cli_' + Math.random().toString(36).slice(2, 10);
-const LOCAL_PREFIX = 'retail_pos_v3_';
-const SAVED_USER_KEY = 'retail_pos_logged_user_v3';
+const LOCAL_PREFIX = 'retail_pos_v4_';
+const SAVED_USER_KEY = 'retail_pos_logged_user_v4';
 const LOCAL_API_KEY = 'retail_pos_gst_apikey_local';
 
 let currentUser = null;
 let syncLabel = 'Offline (Local)';
-let syncState = 'warn'; // 'ok' | 'warn' | 'err'
+let syncState = 'warn';
 let syncTimer = null;
 let isApplyingRemote = false;
 let cloudHasPending = false;
@@ -41,7 +41,6 @@ function thumb(txt, bg, fg = '#fff') {
   );
 }
 
-// Collision-safe IDs across multiple counters (Counter Code + Timestamp + Random)
 function genDocId(prefix) {
   const cCode = (st?.store?.counterCode || 'C1').replace(/[^A-Z0-9]/gi, '').toUpperCase();
   const ts = Date.now().toString(36).toUpperCase().slice(-5);
@@ -60,9 +59,10 @@ function blankInvoiceTab(id, title) {
 
 function defaultState() {
   return {
-    shell: 'pos', posLayout: 'classic', touchCatIdx: 0, officePage: 'items',
+    shell: 'pos', officePage: 'items',
     officeReport: 'Sales by Item', reportDateFrom: '', reportDateTo: '',
     itemFilter: 'Active Items', pkgFilter: 'All Packages', poFilter: 'All', billFilter: 'All',
+    dueFilter: 'All',
     selectedCustId: '', custSubTab: 'overview', selectedVendorId: '', vendorSubTab: 'overview',
     selectedSessionId: '', sessionSubTab: 'overview', sidebarCollapsed: false,
     navOpen: { inventory: true, sales: true, purchases: true, reportsSales: true },
@@ -75,6 +75,7 @@ function defaultState() {
       allowNegativeStock: false, loyaltyEarnPct: 1,
       gstApiProvider: 'gstinapi'
     },
+    itemGroups: [],
     priceLists: [
       { id: 'pl-std', name: 'Standard Retail', mode: 'markup', pct: 0 },
       { id: 'pl-whl', name: 'Wholesale (-10%)', mode: 'discount', pct: 10 },
@@ -119,7 +120,7 @@ function loadLocal(uid) {
       const parsed = JSON.parse(raw);
       const merged = Object.assign(defaultState(), parsed);
       merged.store = Object.assign(defaultState().store, parsed.store || {});
-      delete merged.store.gstApiKey; // Never keep secret API key in synced state
+      delete merged.store.gstApiKey;
       if (!merged.customers || !merged.customers.some(c => c.id === 'c0')) {
         merged.customers = [defaultState().customers[0], ...(merged.customers || [])];
       }
@@ -133,7 +134,6 @@ function loadLocal(uid) {
   return defaultState();
 }
 
-// Track dirty entity keys for delta per-record sync
 const dirtyRecords = new Set();
 function markDirty(collectionName, id) {
   if (id) dirtyRecords.add(`${collectionName}:${id}`);
@@ -144,13 +144,11 @@ function save(dirtyHints = []) {
   dirtyHints.forEach(([col, id]) => markDirty(col, id));
   const serialized = JSON.stringify(st);
 
-  // 1. Always write locally first
   try { localStorage.setItem(localKey(currentUser.uid), serialized); } catch (e) {}
   if (window.posAPI?.saveBackup) {
     window.posAPI.saveBackup(serialized).catch(() => {});
   }
 
-  // 2. Queue per-record sync to Cloud Firestore
   if (window.fbBridge && !isApplyingRemote) {
     cloudHasPending = true;
     refreshSyncBadge();
@@ -195,7 +193,6 @@ function refreshSyncBadge() {
   }
 }
 
-/* ==================== FORMATTING & LOOKUP HELPERS ==================== */
 function fmt(n) { return '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function fmtRs(n) { return 'Rs.' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function esc(s) {
@@ -213,10 +210,16 @@ function vendorPayable(vid) {
   return +(st.bills.filter(b => b.vendorId === vid && b.status !== 'Void' && b.status !== 'Draft').reduce((s, b) => s + Number(b.balance || 0), 0)).toFixed(2);
 }
 function storeInitials() { return esc((st.store.name || 'RP').split(/\s+/).map(w => w[0]).join('').slice(0,2).toUpperCase() || 'RP'); }
+
 function avatarHtml() {
-  if (currentUser?.photoURL) return `<img src="${esc(currentUser.photoURL)}" alt="">`;
-  return esc((currentUser?.displayName || st.store.cashier || 'RP').slice(0,2).toUpperCase());
+  const init = esc((currentUser?.displayName || currentUser?.email || st.store.cashier || 'RP').slice(0,2).toUpperCase());
+  const url = currentUser?.photoURL || '';
+  if (url && /^https?:\/\//i.test(url)) {
+    return `<img src="${esc(url)}" alt="${init}" referrerpolicy="no-referrer" crossorigin="anonymous" onerror="this.outerHTML='${init}'">`;
+  }
+  return init;
 }
+
 function toast(msg, kind = '') {
   const el = document.createElement('div');
   el.className = 'toast ' + kind;
@@ -225,7 +228,6 @@ function toast(msg, kind = '') {
   setTimeout(() => { el.style.opacity = '0'; el.style.transition = '0.25s'; setTimeout(() => el.remove(), 250); }, 2800);
 }
 
-/* ==================== GSTIN VALIDATOR + LIVE LOOKUP ==================== */
 function validateGstinChecksum(gstin) {
   const g = String(gstin || '').trim().toUpperCase();
   if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(g)) return false;
@@ -255,7 +257,7 @@ async function fetchGstinDetails(gstinInputId, prefix = 'vm') {
   try {
     let data = null;
     if (!key) {
-      data = { tradeName: '', legalName: '', state: stateFromCode, address: '', status: 'Valid Checksum (Add local API key in Preferences for live fetch)', taxpayerType: 'Regular' };
+      data = { tradeName: '', legalName: '', state: stateFromCode, address: '', status: 'Valid Checksum (Add local API key in Preferences for live fetch)' };
     } else if (window.posAPI?.lookupGstin) {
       data = await window.posAPI.lookupGstin({ provider, apiKey: key, gstin });
     } else if (provider === 'gstinapi') {
@@ -263,27 +265,24 @@ async function fetchGstinDetails(gstinInputId, prefix = 'vm') {
       const json = await res.json();
       if (!res.ok) throw new Error(json.message || 'Lookup failed');
       const d = json.data || json;
-      data = { tradeName: d.trade_name || d.legal_name || '', legalName: d.legal_name || '', state: GST_STATES[d.state_code] || stateFromCode, address: [d.address, d.pincode].filter(Boolean).join(', '), status: d.status || 'Active', taxpayerType: d.taxpayer_type || 'Regular' };
+      data = { tradeName: d.trade_name || d.legal_name || '', legalName: d.legal_name || '', state: GST_STATES[d.state_code] || stateFromCode, address: [d.address, d.pincode].filter(Boolean).join(', '), status: d.status || 'Active' };
     } else if (provider === 'appyflow') {
       const res = await fetch(`https://appyflow.in/api/verifyGST?gstNo=${gstin}&key_secret=${encodeURIComponent(key)}`);
       const json = await res.json();
       if (json.error) throw new Error(json.message || 'AppyFlow error');
       const info = json.taxpayerInfo || {}, a = info.pradr?.addr || {};
-      data = { tradeName: info.tradeNam || info.lgnm || '', legalName: info.lgnm || '', state: a.stcd || stateFromCode, address: [a.bno, a.bnm, a.flno, a.st, a.loc, a.dst, a.stcd, a.pncd].filter(Boolean).join(', '), status: info.sts || 'Active', taxpayerType: info.dty || 'Regular' };
+      data = { tradeName: info.tradeNam || info.lgnm || '', legalName: info.lgnm || '', state: a.stcd || stateFromCode, address: [a.bno, a.bnm, a.flno, a.st, a.loc, a.dst, a.stcd, a.pncd].filter(Boolean).join(', '), status: info.sts || 'Active' };
     } else {
       const res = await fetch(`https://sheet.gstincheck.co.in/check/${encodeURIComponent(key)}/${gstin}`);
       const json = await res.json();
       if (!json.flag) throw new Error(json.message || 'GSTIN not found');
       const d = json.data || {};
-      data = { tradeName: d.tradeNam || d.lgnm || '', legalName: d.lgnm || '', state: d.pradr?.addr?.stcd || stateFromCode, address: d.pradr?.adr || '', status: d.sts || 'Active', taxpayerType: d.dty || 'Regular' };
+      data = { tradeName: d.tradeNam || d.lgnm || '', legalName: d.lgnm || '', state: d.pradr?.addr?.stcd || stateFromCode, address: d.pradr?.adr || '', status: d.sts || 'Active' };
     }
 
     if (data.tradeName && document.getElementById(`${prefix}-n`)) document.getElementById(`${prefix}-n`).value = data.tradeName;
     if (data.legalName && document.getElementById(`${prefix}-co`)) document.getElementById(`${prefix}-co`).value = data.legalName;
-    if (data.state && document.getElementById(`${prefix}-st`)) {
-      const stEl = document.getElementById(`${prefix}-st`);
-      stEl.value = data.state;
-    }
+    if (data.state && document.getElementById(`${prefix}-st`)) document.getElementById(`${prefix}-st`).value = data.state;
     if (data.address && document.getElementById(`${prefix}-ad`)) document.getElementById(`${prefix}-ad`).value = data.address;
 
     const cancelled = String(data.status).toLowerCase().includes('cancel');
@@ -295,7 +294,6 @@ async function fetchGstinDetails(gstinInputId, prefix = 'vm') {
   }
 }
 
-/* ==================== CSV / JSON IMPORT, EXPORT & BACKUP RESTORE ==================== */
 function exportCSV(which) {
   const rows = which === 'items'
     ? [['Name','SKU','Barcode','HSN','Unit','Category','Brand','PurchaseRate','SellingRate','Stock','Reorder','TaxRate'], ...st.items.map(i=>[i.name,i.sku,i.barcode,i.hsn||'',i.unit||'PCS',i.category,i.brand,i.purchaseRate,i.sellingRate,i.stock,i.reorder,i.taxRate])]
@@ -378,7 +376,6 @@ function processRestoreBackup() {
       lastLocalBackupSnap = JSON.stringify(st);
       st = Object.assign(defaultState(), parsed);
       st.store.setupDone = true;
-      // Mark all restored collections dirty so they sync safely
       st.items.forEach(x => markDirty('items', x.id));
       st.customers.filter(x => x.id !== 'c0').forEach(x => markDirty('customers', x.id));
       st.invoices.forEach(x => markDirty('invoices', x.id));
