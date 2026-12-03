@@ -1,11 +1,12 @@
 {
   "name": "billingsoftwere-pos",
-  "version": "1.0.7",
+  "version": "1.0.9",
   "description": "Zoho POS Style Windows Billing & Inventory Software",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "build:win": "electron-builder --win --publish never"
+    "build:win": "electron-builder --win --publish never",
+    "build:win:salesperson": "node -e \"const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.salespersonOnly=true;fs.writeFileSync('package.json',JSON.stringify(p,null,2))\" && electron-builder --win --config electron-builder.salesperson.json --publish never"
   },
   "devDependencies": {
     "electron": "^45.5.0",

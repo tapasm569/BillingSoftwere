@@ -249,6 +249,17 @@ window.hydrateUserSession = function(userObj, verified = false) {
 (function bootSavedSession() {
   try {
     const cached = JSON.parse(localStorage.getItem(SAVED_USER_KEY) || 'null');
+    if (IS_SALESPERSON_APP) {
+      document.getElementById("auth-screen").classList.remove("hidden");
+      switchLoginTab("salesperson");
+      document.getElementById("tab-owner-login").style.display = "none";
+      const wrap = document.getElementById("sp-store-code-wrap");
+      const savedUid = localStorage.getItem("retail_pos_linked_store_uid") || "";
+      if (wrap) wrap.style.display = savedUid ? "none" : "block";
+      if (savedUid && document.getElementById("sp-login-store")) document.getElementById("sp-login-store").value = savedUid;
+      setAuthMsg("Salesperson Counter App — Enter your credentials.");
+      return;
+    }
     if (cached && cached.uid) {
       window.hydrateUserSession(cached, false);
     } else {

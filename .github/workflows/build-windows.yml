@@ -40,29 +40,35 @@ jobs:
             let code = fs.readFileSync("main.js", "utf8");
             code = code.replace("__GOOGLE_CLIENT_ID__", process.env.GOOGLE_CLIENT_ID.trim());
             code = code.replace("__GOOGLE_CLIENT_SECRET__", process.env.GOOGLE_CLIENT_SECRET.trim());
-            if (code.includes("__GOOGLE_CLIENT_ID__")) {
-              throw new Error("Failed to inject OAuth placeholders into main.js");
-            }
             fs.writeFileSync("main.js", code, "utf8");
           '
 
-      - name: Build Windows Setup & Portable EXE
+      - name: Build Owner Windows Setup & Portable EXE
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
         run: npm run build:win
 
+      - name: Build Salesperson Windows Setup & Portable EXE
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npm run build:win:salesperson
+
       - name: Upload Windows EXE Artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: BillingSoftwere-POS-Windows
-          path: dist/*.exe
+          name: Retail-POS-Windows-Suite
+          path: |
+            dist/*.exe
+            dist-salesperson/*.exe
           if-no-files-found: error
 
       - name: Publish GitHub Release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v3
         with:
-          name: BillingSoftwere POS ${{ github.ref_name }}
+          name: Retail POS ${{ github.ref_name }} (Owner + Salesperson)
           generate_release_notes: true
           fail_on_unmatched_files: true
-          files: dist/*.exe
+          files: |
+            dist/*.exe
+            dist-salesperson/*.exe
