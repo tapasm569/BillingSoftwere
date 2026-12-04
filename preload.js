@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('posAPI', {
   checkAppUpdate: () => ipcRenderer.invoke('check-app-update'),
   downloadAppUpdate: (payload) => ipcRenderer.invoke('download-app-update', payload),
   openExternalUrl: (urlStr) => ipcRenderer.invoke('open-external-url', urlStr),
+  exportGstCaBundle: (payload) => ipcRenderer.invoke('export-gst-ca-bundle', payload),
   googleSignIn: () => ipcRenderer.invoke('google-signin'),
   lookupGstin: (payload) => ipcRenderer.invoke('lookup-gstin', payload),
   gstPortalCaptcha: () => ipcRenderer.invoke('gst-portal-captcha'),

@@ -19,7 +19,8 @@ const ALLOWED_STATIC = new Set([
   'js/state.js',
   'js/firebase-sync.js',
   'js/pos-counter.js',
-  'js/back-office.js'
+  'js/back-office.js',
+  'js/gst-ca-report.js'
 ]);
 
 const MIME = {
@@ -479,4 +480,22 @@ ipcMain.handle('open-external-url', async (_evt, urlStr) => {
     return { ok: true };
   }
   return { ok: false };
+});
+
+ipcMain.handle('export-gst-ca-bundle', async (_evt, { folderName, files }) => {
+  try {
+    const safeFolder = String(folderName || 'GST-CA-Report').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const dir = path.join(app.getPath('downloads'), safeFolder);
+    await fs.promises.mkdir(dir, { recursive: true });
+    let count = 0;
+    for (const f of (Array.isArray(files) ? files : [])) {
+      const safeName = path.basename(String(f.name || 'report.csv')).replace(/[^a-zA-Z0-9._-]/g, '_');
+      await fs.promises.writeFile(path.join(dir, safeName), '\uFEFF' + String(f.content || ''), 'utf8');
+      count++;
+    }
+    await shell.openPath(dir);
+    return { ok: true, dir, count };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
 });
