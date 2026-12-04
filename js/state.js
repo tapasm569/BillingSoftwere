@@ -294,8 +294,12 @@ async function fetchGstinDetails(gstinInputId, prefix = 'vm') {
 
   try {
     let data = null;
+    if ((provider === 'gstportal' || !key) && window.posAPI?.gstPortalCaptcha) {
+      await openInlineGstCaptcha(gstin, prefix, stateFromCode);
+      return;
+    }
     if (!key) {
-      data = { tradeName: '', legalName: '', state: stateFromCode, address: '', status: 'Valid Checksum (Add local API key in Preferences for live fetch)' };
+      data = { tradeName: '', legalName: '', state: stateFromCode, address: '', status: 'Valid Checksum (Free CAPTCHA lookup available in Windows App)' };
     } else if (window.posAPI?.lookupGstin) {
       data = await window.posAPI.lookupGstin({ provider, apiKey: key, gstin });
     } else if (provider === 'gstinapi') {
@@ -762,4 +766,48 @@ function importZohoCSV(kind) {
     toast(summary, 'ok');
   };
   reader.readAsText(file);
+}
+
+async function openInlineGstCaptcha(gstin, prefix, fallbackState) {
+  const statusEl = document.getElementById('gst-fetch-status');
+  if (!statusEl) return;
+  statusEl.innerHTML = '<span style="color:var(--blue)">Loading GST Portal CAPTCHA...</span>';
+  try {
+    const res = await window.posAPI.gstPortalCaptcha();
+    statusEl.innerHTML = `
+      <div style="margin-top:6px;padding:8px;border:1px solid var(--border);border-radius:5px;background:var(--bg-sub);display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <img src="${res.image}" alt="CAPTCHA" style="height:34px;border:1px solid var(--border-s);border-radius:3px;background:#fff">
+        <input id="gst-cap-inp" placeholder="Enter CAPTCHA" style="width:120px;padding:5px 8px" onkeydown="if(event.key==='Enter'){event.preventDefault();submitInlineGstCaptcha('${esc(gstin)}','${esc(prefix)}','${esc(fallbackState)}')}">
+        <button type="button" class="btn-green" style="padding:5px 10px" onclick="submitInlineGstCaptcha('${esc(gstin)}','${esc(prefix)}','${esc(fallbackState)}')">Verify</button>
+        <button type="button" class="btn-line" style="padding:5px 8px" onclick="openInlineGstCaptcha('${esc(gstin)}','${esc(prefix)}','${esc(fallbackState)}')">Refresh</button>
+      </div>
+    `;
+    setTimeout(() => document.getElementById('gst-cap-inp')?.focus(), 20);
+  } catch (err) {
+    statusEl.innerHTML = `<span style="color:var(--red)">${esc(err.message)}</span>`;
+    toast('CAPTCHA load failed: ' + err.message, 'err');
+  }
+}
+
+async function submitInlineGstCaptcha(gstin, prefix, fallbackState) {
+  const cap = (document.getElementById('gst-cap-inp')?.value || '').trim();
+  const statusEl = document.getElementById('gst-fetch-status');
+  if (!cap) return toast('Enter the CAPTCHA shown in the image', 'warn');
+  if (statusEl) statusEl.innerHTML = '<span style="color:var(--blue)">Verifying with GST Portal...</span>';
+
+  try {
+    const data = await window.posAPI.gstPortalLookup({ gstin, captcha: cap });
+    const finalState = data.state || fallbackState;
+    if (data.tradeName && document.getElementById(`${prefix}-n`)) document.getElementById(`${prefix}-n`).value = data.tradeName;
+    if (data.legalName && document.getElementById(`${prefix}-co`)) document.getElementById(`${prefix}-co`).value = data.legalName;
+    if (finalState && document.getElementById(`${prefix}-st`)) document.getElementById(`${prefix}-st`).value = finalState;
+    if (data.address && document.getElementById(`${prefix}-ad`)) document.getElementById(`${prefix}-ad`).value = data.address;
+
+    const cancelled = String(data.status).toLowerCase().includes('cancel');
+    if (statusEl) statusEl.innerHTML = `<span style="color:${cancelled?'var(--red)':'var(--green)'};font-weight:600">${esc(data.status)} • ${esc(data.taxpayerType || 'Regular')} • PAN: ${gstin.slice(2,12)}</span>`;
+    toast('Loaded GSTIN details for ' + (data.tradeName || gstin), cancelled ? 'warn' : 'ok');
+  } catch (err) {
+    toast(err.message, 'err');
+    await openInlineGstCaptcha(gstin, prefix, fallbackState);
+  }
 }

@@ -304,3 +304,80 @@ ipcMain.handle('save-backup', async (_evt, jsonText) => {
     return { ok: false, error: e.message };
   }
 });
+
+let gstPortalCookies = '';
+
+function gstPortalRequest(method, urlPath, bodyObj = null) {
+  return new Promise((resolve, reject) => {
+    const bodyStr = bodyObj ? JSON.stringify(bodyObj) : null;
+    const headers = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      'Accept': bodyStr ? 'application/json, text/plain, */*' : 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+      'Referer': 'https://services.gst.gov.in/services/searchtp',
+      'Origin': 'https://services.gst.gov.in'
+    };
+    if (gstPortalCookies) headers['Cookie'] = gstPortalCookies;
+    if (bodyStr) {
+      headers['Content-Type'] = 'application/json';
+      headers['Content-Length'] = Buffer.byteLength(bodyStr);
+    }
+
+    const req = https.request({
+      hostname: 'services.gst.gov.in',
+      path: urlPath,
+      method,
+      headers,
+      timeout: 15000
+    }, (res) => {
+      const setCookies = res.headers['set-cookie'];
+      if (Array.isArray(setCookies) && setCookies.length) {
+        gstPortalCookies = setCookies.map(c => c.split(';')[0]).join('; ');
+      }
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, buffer: Buffer.concat(chunks) }));
+    });
+    req.on('timeout', () => { req.destroy(); reject(new Error('GST Portal timed out')); });
+    req.on('error', reject);
+    if (bodyStr) req.write(bodyStr);
+    req.end();
+  });
+}
+
+ipcMain.handle('gst-portal-captcha', async () => {
+  gstPortalCookies = '';
+  const { status, buffer } = await gstPortalRequest('GET', '/services/captcha?rnd=' + Math.random());
+  if (status !== 200 || !buffer.length) throw new Error('Could not load CAPTCHA from GST Portal');
+  return { ok: true, image: 'data:image/png;base64,' + buffer.toString('base64') };
+});
+
+ipcMain.handle('gst-portal-lookup', async (_evt, { gstin, captcha }) => {
+  const g = String(gstin || '').trim().toUpperCase();
+  const cap = String(captcha || '').trim();
+  if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(g)) {
+    throw new Error('Invalid 15-digit GSTIN format');
+  }
+  if (!cap) throw new Error('Enter the CAPTCHA digits');
+
+  const { status, buffer } = await gstPortalRequest('POST', '/services/api/search/taxpayerDetails', {
+    gstin: g,
+    captcha: cap
+  });
+  if (status >= 400) throw new Error('GST Portal returned HTTP ' + status);
+
+  const json = JSON.parse(buffer.toString('utf8'));
+  if (json.errorCode) {
+    throw new Error(json.message || 'Invalid CAPTCHA or GSTIN not found (' + json.errorCode + ')');
+  }
+
+  const a = (json.pradr && json.pradr.addr) ? json.pradr.addr : {};
+  const addrParts = [a.bno, a.bnm, a.flno, a.st, a.loc, a.dst, a.stcd, a.pncd].filter(Boolean);
+  return {
+    tradeName: json.tradeNam || json.lgnm || '',
+    legalName: json.lgnm || '',
+    state: a.stcd || '',
+    address: addrParts.join(', '),
+    status: json.sts || 'Active',
+    taxpayerType: json.dty || 'Regular'
+  };
+});

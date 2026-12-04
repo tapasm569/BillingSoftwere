@@ -843,7 +843,7 @@ function renderSettingsPage(main) {
         <div class="fg" style="justify-content:center"><label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-top:16px"><input id="s-neg" type="checkbox" ${s.allowNegativeStock?'checked':''}> Allow billing when stock is 0</label></div>
         <div class="fg s2"><label>Store Address</label><input id="s-a" value="${esc(s.address)}"></div>
         <div class="fg s2"><label>Receipt Footer</label><input id="s-ft" value="${esc(s.footer)}"></div>
-        <div class="fg"><label>GSTIN Lookup API Provider</label><select id="s-gprov"><option value="gstinapi" ${s.gstApiProvider==='gstinapi'?'selected':''}>gstinapi.in</option><option value="appyflow" ${s.gstApiProvider==='appyflow'?'selected':''}>AppyFlow</option><option value="gstincheck" ${s.gstApiProvider==='gstincheck'?'selected':''}>GSTINCheck</option></select></div>
+        <div class="fg"><label>GSTIN Lookup API Provider</label><select id="s-gprov"><option value="gstportal" ${s.gstApiProvider==='gstportal'||!s.gstApiProvider?'selected':''}>Free Official GST Portal (CAPTCHA)</option><option value="gstinapi" ${s.gstApiProvider==='gstinapi'?'selected':''}>gstinapi.in</option><option value="appyflow" ${s.gstApiProvider==='appyflow'?'selected':''}>AppyFlow</option><option value="gstincheck" ${s.gstApiProvider==='gstincheck'?'selected':''}>GSTINCheck</option></select></div>
         <div class="fg"><label>GSTIN API Key (Stored locally on this PC only)</label><input id="s-gkey" type="password" value="${esc(getLocalGstApiKey())}"></div>
       </div>
     </div>`;
