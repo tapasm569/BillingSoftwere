@@ -461,18 +461,24 @@ function isSalespersonMode() {
   return Boolean(IS_SALESPERSON_APP || (activeSalesperson && activeSalesperson.username));
 }
 
-function switchLoginTab(mode) {
-  if (IS_SALESPERSON_APP) mode = 'salesperson';
-  const isSales = mode === 'salesperson';
-  const oTab = document.getElementById('tab-owner-login');
-  const sTab = document.getElementById('tab-sales-login');
-  if (oTab) oTab.className = isSales ? 'btn-line' : 'btn-blue';
-  if (sTab) sTab.className = isSales ? 'btn-blue' : 'btn-line';
+function applyAuthModeUI() {
+  const titleEl = document.getElementById('auth-app-title');
+  const descEl = document.getElementById('auth-app-desc');
   const oPanel = document.getElementById('owner-login-panel');
   const sPanel = document.getElementById('sales-login-panel');
-  if (oPanel) oPanel.style.display = isSales ? 'none' : 'block';
-  if (sPanel) sPanel.style.display = isSales ? 'block' : 'none';
+  if (IS_SALESPERSON_APP) {
+    if (titleEl) titleEl.textContent = 'Retail POS — Salesperson';
+    if (descEl) descEl.textContent = 'Sales-only counter terminal. Sign in with the credentials provided by your store owner.';
+    if (oPanel) oPanel.remove();
+    if (sPanel) sPanel.style.display = 'block';
+  } else {
+    if (titleEl) titleEl.textContent = 'Retail POS — Owner';
+    if (descEl) descEl.textContent = 'Sign in with your Google account to manage your store, inventory, and billing.';
+    if (sPanel) sPanel.remove();
+    if (oPanel) oPanel.style.display = 'block';
+  }
 }
+applyAuthModeUI();
 
 function findStoreWithSalesperson(username, password, storeCodeOverride = '') {
   const uNorm = String(username || '').trim().toLowerCase();
@@ -557,7 +563,7 @@ function logoutSalespersonToLogin() {
   const passEl = document.getElementById('sp-login-pass');
   if (passEl) passEl.value = '';
   document.getElementById('auth-screen').classList.remove('hidden');
-  switchLoginTab('salesperson');
+  applyAuthModeUI();
 }
 
 /* ==================== ZOHO POS CSV MIGRATION WIZARD ==================== */

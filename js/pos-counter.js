@@ -118,7 +118,7 @@ function renderPosShell(root) {
         <button class="pos-pill-switch" onclick="goOffice('items')">Back Office</button>
         <button class="ico-btn" onclick="goPosSessions()" title="Sessions"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg></button>
         <button class="ico-btn" onclick="goOffice('settings')" title="Preferences"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
-        <div class="avatar" onclick="openAccountModal()" title="${esc(currentUser?.email || '')}">${avatarHtml()}</div>
+        ${!spMode ? `<div class="avatar" onclick="openAccountModal()" title="${esc(currentUser?.email || '')}">${avatarHtml()}</div>` : ''}
       </div>
     </header>
     <div id="pos-body" class="pos-body"></div>
@@ -162,8 +162,12 @@ function renderInvoiceBody(body, tab) {
         ? `<div class="dock-row" onclick="openCustPicker()"><svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span>Walk-in Customer <span class="k-tag">[F9]</span></span></div>`
         : `<div class="dock-cust"><div style="display:flex;justify-content:space-between"><span class="a-blue" onclick="openCustPicker()">${esc(cust.name)}</span><button style="color:var(--muted)" onclick="clearTabCustomer()">&times;</button></div><div style="font-size:11px;color:var(--muted);margin-top:2px">Due: <b style="color:var(--red)">${fmt(cust.receivables)}</b> • Credits: <b style="color:var(--green)">${fmt(cust.credits)}</b> • Pts: <b>${cust.loyalty||0}</b></div></div>`}
       <div class="dock-row" onclick="openPriceListPicker()"><svg viewBox="0 0 24 24"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/></svg><span>Price List: <b style="color:var(--blue)">${esc(plObj.name)}</b> <span class="k-tag">[Alt+Shift+L]</span></span></div>
+${!isSalespersonMode() ? `
       <div class="dock-row" onclick="openDeliveryPicker()"><svg viewBox="0 0 24 24"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/></svg><span>Delivery ${tab.deliveryMode?`<b style="color:var(--blue)">(${esc(tab.deliveryMode)})</b>`:''}<span class="k-tag">[Alt+Shift+D]</span></span></div>
       <div class="dock-row" onclick="openSalespersonPicker()"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg><span>Salesperson ${tab.salesperson?`<b>(${esc(tab.salesperson)})</b>`:''}<span class="k-tag">[Shift+F10]</span></span></div>
+      ` : `
+      <div class="dock-row" style="cursor:default"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg><span>Salesperson: <b>${esc(activeSalesperson?.name || '')}</b></span></div>
+      `}
 
       <div class="sum-area">
         <div class="sum-title">
