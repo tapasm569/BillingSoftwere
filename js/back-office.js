@@ -801,7 +801,23 @@ function renderSettingsPage(main) {
       </div>
     </div>
     <div class="o-scroll" style="padding:18px;max-width:780px;display:flex;flex-direction:column;gap:18px">
-      <div style="border:1px solid var(--border);border-radius:6px;padding:14px;background:var(--bg-sub)">
+            <div style="border:1px solid var(--border);border-radius:6px;padding:14px;background:var(--bg-sub)">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;flex-wrap:wrap">
+          <div>
+            <b>Salesperson Login Credentials (Sales-Only Access)</b>
+            <div style="font-size:12px;color:var(--muted)">Create Login ID &amp; Password for your salesperson. Store Link Code: <code style="user-select:all;color:var(--blue)">${esc(currentUser?.uid || '')}</code></div>
+          </div>
+          <button type="button" class="btn-blue" onclick="openAddSalespersonModal()">+ Add Salesperson</button>
+        </div>
+        <table class="o-tbl" style="background:#fff;border:1px solid var(--border)">
+          <thead><tr><th>Name</th><th>Login ID</th><th>Password</th><th>Status</th><th class="tr-r">Actions</th></tr></thead>
+          <tbody>
+            ${(st.salespersons||[]).map((sp, idx) => `<tr><td><b>${esc(sp.name)}</b></td><td><code>${esc(sp.username)}</code></td><td><code>${esc(sp.password)}</code></td><td><span class="pill ${sp.active!==false?'active':'inactive'}">${sp.active!==false?'Active':'Disabled'}</span></td><td class="tr-r"><button type="button" class="btn-line" style="padding:3px 7px;font-size:11px" onclick="toggleSalespersonActive(${idx})">${sp.active!==false?'Disable':'Enable'}</button> <button type="button" class="btn-red" style="padding:3px 7px;font-size:11px" onclick="removeSalesperson(${idx})">Delete</button></td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:12px">No salesperson logins created yet.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+
+<div style="border:1px solid var(--border);border-radius:6px;padding:14px;background:var(--bg-sub)">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
           <div>
             <b>Google Account &amp; Per-Record Cloud Firestore</b>
@@ -895,3 +911,44 @@ document.addEventListener('keydown', e => {
   else if (e.altKey && e.shiftKey && e.key.toLowerCase() === 'l') { e.preventDefault(); openPriceListPicker(); }
   else if (e.altKey && e.shiftKey && e.key.toLowerCase() === 'd') { e.preventDefault(); openDeliveryPicker(); }
 });
+
+function openAddSalespersonModal() {
+  openModal('Create Salesperson Login', `
+    <div class="fg-2">
+      <div class="fg"><label>Salesperson Name *</label><input id="sp-new-name" placeholder="e.g. Rahul Das"></div>
+      <div class="fg"><label>Login ID / Username *</label><input id="sp-new-user" placeholder="e.g. sales1"></div>
+      <div class="fg s2"><label>Password *</label><input id="sp-new-pass" type="text" placeholder="Set password for salesperson"></div>
+    </div>
+  `, `<button type="button" class="btn-line" onclick="closeModal()">Cancel</button><button type="button" class="btn-blue" onclick="saveNewSalesperson()">Create Login</button>`);
+}
+
+function saveNewSalesperson() {
+  const name = document.getElementById('sp-new-name')?.value.trim();
+  const username = document.getElementById('sp-new-user')?.value.trim();
+  const password = document.getElementById('sp-new-pass')?.value || '';
+  if (!name || !username || !password) return toast('Name, Login ID, and Password are required', 'err');
+  st.salespersons = st.salespersons || [];
+  if (st.salespersons.some(x => String(x.username).toLowerCase() === username.toLowerCase())) {
+    return toast('Login ID already exists', 'err');
+  }
+  st.salespersons.push({ id: genDocId('SP-'), name, username, password, active: true });
+  st.store._updatedAt = Date.now();
+  closeModal();
+  render([['settings', 'main']]);
+  toast('Salesperson login created', 'ok');
+}
+
+function toggleSalespersonActive(idx) {
+  if (!st.salespersons?.[idx]) return;
+  st.salespersons[idx].active = st.salespersons[idx].active === false ? true : false;
+  st.store._updatedAt = Date.now();
+  render([['settings', 'main']]);
+}
+
+function removeSalesperson(idx) {
+  if (!st.salespersons?.[idx]) return;
+  if (!confirm('Remove this salesperson login?')) return;
+  st.salespersons.splice(idx, 1);
+  st.store._updatedAt = Date.now();
+  render([['settings', 'main']]);
+}
