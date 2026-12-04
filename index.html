@@ -3,22 +3,46 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' http://127.0.0.1:*; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.googleusercontent.com https://lh3.googleusercontent.com; connect-src 'self' http://127.0.0.1:* https://*.googleapis.com https://*.firebaseio.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.gstinapi.in https://appyflow.in https://sheet.gstincheck.co.in; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com;">
 <title>Retail POS — BillingSoftwere</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 
-<!-- GOOGLE LOGIN OVERLAY -->
+<!-- LOGIN OVERLAY (OWNER GOOGLE LOGIN + SALESPERSON CREDENTIAL LOGIN) -->
 <div id="auth-screen" class="auth-screen">
   <div class="auth-card">
     <div class="auth-logo">Retail<br>POS</div>
     <h2 style="font-size:20px;margin-bottom:4px">Retail POS</h2>
-    <p style="color:var(--muted);font-size:12.5px;line-height:1.45">Sign in once with your Google account. Your store data saves locally for full offline billing and syncs per-record to Cloud Firestore whenever connected.</p>
+    <p style="color:var(--muted);font-size:12px;line-height:1.45">Owner signs in with Google. Salespersons sign in with credentials created by the owner for sales-only billing.</p>
 
-    <button id="btn-google-login" class="google-btn" onclick="triggerGoogleSignIn()">
-      <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
-      <span>Sign in with Google</span>
-    </button>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--bg-sub);padding:4px;border-radius:6px;border:1px solid var(--border);margin-top:14px">
+      <button id="tab-owner-login" type="button" class="btn-blue" style="justify-content:center;padding:7px" onclick="switchLoginTab('owner')">Owner (Google)</button>
+      <button id="tab-sales-login" type="button" class="btn-line" style="justify-content:center;padding:7px" onclick="switchLoginTab('salesperson')">Salesperson</button>
+    </div>
+
+    <div id="owner-login-panel">
+      <button id="btn-google-login" type="button" class="google-btn" onclick="triggerGoogleSignIn()">
+        <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+        <span>Sign in with Google</span>
+      </button>
+    </div>
+
+    <div id="sales-login-panel" style="display:none;text-align:left;margin-top:14px">
+      <div id="sp-store-code-wrap" class="fg" style="margin-bottom:10px">
+        <label>Store Link Code (Ask Owner — one-time setup)</label>
+        <input id="sp-login-store" placeholder="Paste Owner Store Link Code">
+      </div>
+      <div class="fg" style="margin-bottom:10px">
+        <label>Salesperson Login ID / Username</label>
+        <input id="sp-login-user" placeholder="e.g. sales1" autocomplete="username">
+      </div>
+      <div class="fg" style="margin-bottom:12px">
+        <label>Password</label>
+        <input id="sp-login-pass" type="password" placeholder="Enter password" autocomplete="current-password" onkeydown="if(event.key==='Enter') loginAsSalesperson()">
+      </div>
+      <button type="button" class="btn-blue" style="width:100%;justify-content:center;height:40px;font-size:13.5px" onclick="loginAsSalesperson()">Login to Sales Counter</button>
+    </div>
 
     <div id="auth-status-msg" style="margin-top:12px;font-size:12px;color:var(--muted)">Checking saved session...</div>
   </div>
@@ -46,8 +70,8 @@
       <div class="fg"><label>Receipt Paper Size</label><select id="su-paper"><option value="80mm">80mm Thermal</option><option value="58mm">58mm Thermal</option><option value="a4">A4 GST Invoice</option></select></div>
     </div>
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
-      <button class="btn-red" onclick="signOutApp()">Sign Out</button>
-      <button class="btn-blue" style="padding:8px 18px;font-size:13px" onclick="completeStoreSetup()">Save Store &amp; Start POS &rarr;</button>
+      <button type="button" class="btn-red" onclick="signOutApp()">Sign Out</button>
+      <button type="button" class="btn-blue" style="padding:8px 18px;font-size:13px" onclick="completeStoreSetup()">Save Store &amp; Start POS &rarr;</button>
     </div>
   </div>
 </div>
@@ -57,9 +81,9 @@
   <div class="auth-card" style="max-width:340px">
     <div class="auth-logo">Retail<br>POS</div>
     <h3 style="margin-bottom:6px">Counter Locked</h3>
-    <p style="font-size:12px;color:var(--muted);margin-bottom:14px">Enter your 4-digit Cashier PIN to unlock</p>
+    <p style="font-size:12px;color:var(--muted);margin-bottom:14px">Enter your Cashier PIN to unlock</p>
     <input id="pin-unlock-inp" type="password" maxlength="6" style="text-align:center;font-size:18px;letter-spacing:6px;width:100%" onkeydown="if(event.key==='Enter') unlockWithPin()">
-    <button class="btn-blue" style="width:100%;justify-content:center;margin-top:12px;height:38px" onclick="unlockWithPin()">Unlock Counter</button>
+    <button type="button" class="btn-blue" style="width:100%;justify-content:center;margin-top:12px;height:38px" onclick="unlockWithPin()">Unlock Counter</button>
   </div>
 </div>
 
@@ -70,43 +94,44 @@
   <div class="launcher-2c">
     <div>
       <div class="l-hdr">POS Counter</div>
-      <button class="l-opt" onclick="addPosTab();closeLauncher()"><span>+ New Sales Invoice</span><span class="l-k">Alt+N</span></button>
-      <button class="l-opt" onclick="goPosSessions();closeLauncher()"><span>Sessions (Shift &amp; Cash)</span></button>
-      <button class="l-opt" onclick="openHoldModal();closeLauncher()"><span>Recall Held Carts</span></button>
-      <button class="l-opt" onclick="lockRegister();closeLauncher()"><span>Lock Register (PIN)</span></button>
+      <button type="button" class="l-opt" onclick="addPosTab();closeLauncher()"><span>+ New Sales Invoice</span><span class="l-k">Alt+N</span></button>
+      <button type="button" class="l-opt" onclick="goPosSessions();closeLauncher()"><span>Sessions (Shift &amp; Cash)</span></button>
+      <button type="button" class="l-opt" onclick="openHoldModal();closeLauncher()"><span>Recall Held Carts</span></button>
+      <button type="button" class="l-opt" onclick="lockRegister();closeLauncher()"><span>Lock Register (PIN)</span></button>
 
       <div class="l-hdr" style="margin-top:8px">Sales (Back Office)</div>
-      <button class="l-opt" onclick="goOffice('customers');closeLauncher()"><span>Customers</span><span class="l-k">F9</span></button>
-      <button class="l-opt" onclick="goOffice('orders');closeLauncher()"><span>Orders (Sales Orders)</span></button>
-      <button class="l-opt" onclick="goOffice('invoices');closeLauncher()"><span>Invoices</span></button>
-      <button class="l-opt" onclick="goOffice('payments');closeLauncher()"><span>Payments Received</span></button>
-      <button class="l-opt" onclick="goOffice('packages');closeLauncher()"><span>Packages</span></button>
-      <button class="l-opt" onclick="goOffice('shipments');closeLauncher()"><span>Shipments</span></button>
-      <button class="l-opt" onclick="goOffice('returns');closeLauncher()"><span>Returns</span></button>
-      <button class="l-opt" onclick="goOffice('creditnotes');closeLauncher()"><span>Credit Notes</span></button>
-      <button class="l-opt" onclick="goOffice('conflicts');closeLauncher()"><span>Sync Conflicts</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('customers');closeLauncher()"><span>Customers</span><span class="l-k">F9</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('duetracker');closeLauncher()"><span>Due Tracker</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('orders');closeLauncher()"><span>Orders (Sales Orders)</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('invoices');closeLauncher()"><span>Invoices</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('payments');closeLauncher()"><span>Payments Received</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('packages');closeLauncher()"><span>Packages</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('shipments');closeLauncher()"><span>Shipments</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('returns');closeLauncher()"><span>Returns</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('creditnotes');closeLauncher()"><span>Credit Notes</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('conflicts');closeLauncher()"><span>Sync Conflicts</span></button>
     </div>
     <div>
       <div class="l-hdr">Inventory</div>
-      <button class="l-opt" onclick="goOffice('items');closeLauncher()"><span>Active Items</span></button>
-      <button class="l-opt" onclick="goOffice('itemgroups');closeLauncher()"><span>Item Groups</span></button>
-      <button class="l-opt" onclick="goOffice('composite');closeLauncher()"><span>Composite Items</span></button>
-      <button class="l-opt" onclick="goOffice('pricelists');closeLauncher()"><span>Price Lists</span><span class="l-k">Alt+Shift+L</span></button>
-      <button class="l-opt" onclick="goOffice('adjustments');closeLauncher()"><span>Adjustments</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('items');closeLauncher()"><span>Active Items</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('itemgroups');closeLauncher()"><span>Item Groups</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('composite');closeLauncher()"><span>Composite Items</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('pricelists');closeLauncher()"><span>Price Lists</span><span class="l-k">Alt+Shift+L</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('adjustments');closeLauncher()"><span>Adjustments</span></button>
 
       <div class="l-hdr" style="margin-top:8px">Purchases</div>
-      <button class="l-opt" onclick="goOffice('vendors');closeLauncher()"><span>Vendors</span></button>
-      <button class="l-opt" onclick="goOffice('purchaseorders');closeLauncher()"><span>Purchase Orders</span></button>
-      <button class="l-opt" onclick="goOffice('purchasereceives');closeLauncher()"><span>Purchase Receives</span></button>
-      <button class="l-opt" onclick="goOffice('bills');closeLauncher()"><span>Bills</span></button>
-      <button class="l-opt" onclick="goOffice('paymentsmade');closeLauncher()"><span>Payments Made</span></button>
-      <button class="l-opt" onclick="goOffice('vendorcredits');closeLauncher()"><span>Vendor Credits</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('vendors');closeLauncher()"><span>Vendors</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('purchaseorders');closeLauncher()"><span>Purchase Orders</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('purchasereceives');closeLauncher()"><span>Purchase Receives</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('bills');closeLauncher()"><span>Bills</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('paymentsmade');closeLauncher()"><span>Payments Made</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('vendorcredits');closeLauncher()"><span>Vendor Credits</span></button>
 
       <div class="l-hdr" style="margin-top:8px">Reports &amp; Setup</div>
-      <button class="l-opt" onclick="goOffice('reports');closeLauncher()"><span>Reports</span></button>
-      <button class="l-opt" onclick="goOffice('dashboard');closeLauncher()"><span>Dashboard</span></button>
-      <button class="l-opt" onclick="goOffice('settings');closeLauncher()"><span>Preferences &amp; Cloud Sync</span></button>
-      <button class="l-opt" onclick="openShortcuts();closeLauncher()"><span>Keyboard Shortcuts</span><span class="l-k">F1</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('reports');closeLauncher()"><span>Reports</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('dashboard');closeLauncher()"><span>Dashboard</span></button>
+      <button type="button" class="l-opt" onclick="goOffice('settings');closeLauncher()"><span>Preferences &amp; Cloud Sync</span></button>
+      <button type="button" class="l-opt" onclick="openShortcuts();closeLauncher()"><span>Keyboard Shortcuts</span><span class="l-k">F1</span></button>
     </div>
   </div>
 </div>
@@ -116,7 +141,7 @@
   <div id="modal-win" class="modal-win">
     <div class="modal-h">
       <span id="modal-t">Dialog</span>
-      <button style="font-size:18px;color:var(--muted)" onclick="closeModal()">&times;</button>
+      <button type="button" style="font-size:18px;color:var(--muted)" onclick="closeModal()">&times;</button>
     </div>
     <div id="modal-b" class="modal-b"></div>
     <div id="modal-f" class="modal-f"></div>

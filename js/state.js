@@ -1,12 +1,17 @@
 const CLIENT_ID = 'cli_' + Math.random().toString(36).slice(2, 10);
-const LOCAL_PREFIX = 'retail_pos_v4_';
-const SAVED_USER_KEY = 'retail_pos_logged_user_v4';
+const LOCAL_PREFIX = 'retail_pos_v5_';
+const SAVED_USER_KEY = 'retail_pos_logged_user_v5';
+const LINKED_STORE_KEY = 'retail_pos_linked_store_uid';
 const LOCAL_API_KEY = 'retail_pos_gst_apikey_local';
 
+let IS_SALESPERSON_APP = new URLSearchParams(window.location.search).get('app') === 'salesperson';
 let currentUser = null;
+let activeSalesperson = null;
+let pinLocked = false;
 let syncLabel = 'Offline (Local)';
 let syncState = 'warn';
 let syncTimer = null;
+let diskBackupTimer = null;
 let isApplyingRemote = false;
 let cloudHasPending = false;
 let cloudAuthVerified = false;
@@ -36,9 +41,16 @@ function stateOptionsHtml(selectedState) {
 }
 
 function thumb(txt, bg, fg = '#fff') {
+  const safeTxt = String(txt || 'ITM').replace(/[^A-Z0-9]/gi, '').slice(0, 3) || 'ITM';
   return 'data:image/svg+xml;utf8,' + encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" rx="5" fill="${bg}"/><text x="20" y="24" text-anchor="middle" fill="${fg}" font-family="sans-serif" font-size="11" font-weight="700">${txt}</text></svg>`
+    `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" rx="5" fill="${bg}"/><text x="20" y="24" text-anchor="middle" fill="${fg}" font-family="sans-serif" font-size="11" font-weight="700">${safeTxt}</text></svg>`
   );
+}
+
+function safeImgSrc(src, fallbackLabel = 'ITM') {
+  const s = String(src || '').trim();
+  if (/^data:image\/(png|jpeg|jpg|webp|svg\+xml);/i.test(s)) return esc(s);
+  return esc(thumb(fallbackLabel.slice(0, 3).toUpperCase(), '#3f62e0'));
 }
 
 function genDocId(prefix) {
@@ -73,9 +85,11 @@ function defaultState() {
       address: '', phone: '', gstin: '', state: 'West Bengal',
       prefix: 'INV-', receiptPaper: '80mm', footer: 'Thank you for shopping with us!',
       allowNegativeStock: false, loyaltyEarnPct: 1,
-      gstApiProvider: 'gstinapi'
+      gstApiProvider: 'gstinapi',
+      _updatedAt: 0
     },
     itemGroups: [],
+    salespersons: [],
     priceLists: [
       { id: 'pl-std', name: 'Standard Retail', mode: 'markup', pct: 0 },
       { id: 'pl-whl', name: 'Wholesale (-10%)', mode: 'discount', pct: 10 },
@@ -135,8 +149,16 @@ function loadLocal(uid) {
 }
 
 const dirtyRecords = new Set();
+const deletedRecords = [];
+
 function markDirty(collectionName, id) {
   if (id) dirtyRecords.add(`${collectionName}:${id}`);
+}
+function markDeleted(collectionName, id) {
+  if (id) {
+    dirtyRecords.delete(`${collectionName}:${id}`);
+    deletedRecords.push({ colName: collectionName, id: String(id) });
+  }
 }
 
 function save(dirtyHints = []) {
@@ -145,23 +167,39 @@ function save(dirtyHints = []) {
   const serialized = JSON.stringify(st);
 
   try { localStorage.setItem(localKey(currentUser.uid), serialized); } catch (e) {}
+
+  // Debounce disk backups so UI navigation never triggers synchronous disk churn
   if (window.posAPI?.saveBackup) {
-    window.posAPI.saveBackup(serialized).catch(() => {});
+    clearTimeout(diskBackupTimer);
+    diskBackupTimer = setTimeout(() => {
+      window.posAPI.saveBackup(serialized).catch(() => {});
+    }, 2000);
   }
 
-  if (window.fbBridge && !isApplyingRemote) {
+  // Only schedule cloud sync when actual records or deletions are queued
+  if (window.fbBridge && !isApplyingRemote && (dirtyRecords.size > 0 || deletedRecords.length > 0)) {
     cloudHasPending = true;
     refreshSyncBadge();
     clearTimeout(syncTimer);
-    syncTimer = setTimeout(() => flushDirtyToCloud(), 450);
+    syncTimer = setTimeout(() => flushDirtyToCloud(), 500);
   }
 }
 
-async function flushDirtyToCloud() {
+async function flushDirtyToCloud(forceAll = false) {
   if (!currentUser || !window.fbBridge) return;
+  if (forceAll) {
+    markDirty('settings', 'main');
+    const cols = ['items','customers','salesOrders','invoices','customerPayments','returns','creditNotes','adjustments','vendors','purchaseOrders','purchaseReceives','bills','paymentsMade','vendorCredits','sessions','packages'];
+    cols.forEach(c => (st[c] || []).forEach(r => { if (r && r.id && !(c === 'customers' && r.id === 'c0')) markDirty(c, r.id); }));
+  }
+  if (dirtyRecords.size === 0 && deletedRecords.length === 0) {
+    cloudHasPending = false;
+    refreshSyncBadge();
+    return;
+  }
   if (!navigator.onLine) { refreshSyncBadge(); return; }
   try {
-    await window.fbBridge.syncRecords(currentUser.uid, st, dirtyRecords, CLIENT_ID);
+    await window.fbBridge.syncRecords(currentUser.uid, st, dirtyRecords, deletedRecords, CLIENT_ID);
     dirtyRecords.clear();
     cloudHasPending = false;
     refreshSyncBadge();
@@ -176,7 +214,7 @@ function refreshSyncBadge() {
   if (!navigator.onLine) {
     syncLabel = cloudHasPending ? 'Offline (Queued)' : 'Offline (Local)';
     syncState = 'warn';
-  } else if (!cloudAuthVerified) {
+  } else if (!cloudAuthVerified && !isSalespersonMode()) {
     syncLabel = 'Re-auth Required';
     syncState = 'err';
   } else if (cloudHasPending) {
@@ -212,12 +250,12 @@ function vendorPayable(vid) {
 function storeInitials() { return esc((st.store.name || 'RP').split(/\s+/).map(w => w[0]).join('').slice(0,2).toUpperCase() || 'RP'); }
 
 function avatarHtml() {
-  const init = esc((currentUser?.displayName || currentUser?.email || st.store.cashier || 'RP').slice(0,2).toUpperCase());
+  const init = (currentUser?.displayName || currentUser?.email || st.store.cashier || 'RP').replace(/[^a-zA-Z0-9]/g, '').slice(0, 2).toUpperCase() || 'RP';
   const url = currentUser?.photoURL || '';
   if (url && /^https?:\/\//i.test(url)) {
-    return `<img src="${esc(url)}" alt="${init}" referrerpolicy="no-referrer" crossorigin="anonymous" onerror="this.outerHTML='${init}'">`;
+    return `<img src="${esc(url)}" alt="${esc(init)}" data-fallback="${esc(init)}" referrerpolicy="no-referrer" crossorigin="anonymous" onerror="this.parentElement.textContent=this.dataset.fallback">`;
   }
-  return init;
+  return esc(init);
 }
 
 function toast(msg, kind = '') {
@@ -261,19 +299,19 @@ async function fetchGstinDetails(gstinInputId, prefix = 'vm') {
     } else if (window.posAPI?.lookupGstin) {
       data = await window.posAPI.lookupGstin({ provider, apiKey: key, gstin });
     } else if (provider === 'gstinapi') {
-      const res = await fetch(`https://www.gstinapi.in/v1/gstin/${gstin}`, { headers: { 'x-api-key': key } });
+      const res = await fetch(`https://www.gstinapi.in/v1/gstin/${encodeURIComponent(gstin)}`, { headers: { 'x-api-key': key } });
       const json = await res.json();
       if (!res.ok) throw new Error(json.message || 'Lookup failed');
       const d = json.data || json;
       data = { tradeName: d.trade_name || d.legal_name || '', legalName: d.legal_name || '', state: GST_STATES[d.state_code] || stateFromCode, address: [d.address, d.pincode].filter(Boolean).join(', '), status: d.status || 'Active' };
     } else if (provider === 'appyflow') {
-      const res = await fetch(`https://appyflow.in/api/verifyGST?gstNo=${gstin}&key_secret=${encodeURIComponent(key)}`);
+      const res = await fetch(`https://appyflow.in/api/verifyGST?gstNo=${encodeURIComponent(gstin)}&key_secret=${encodeURIComponent(key)}`);
       const json = await res.json();
       if (json.error) throw new Error(json.message || 'AppyFlow error');
       const info = json.taxpayerInfo || {}, a = info.pradr?.addr || {};
       data = { tradeName: info.tradeNam || info.lgnm || '', legalName: info.lgnm || '', state: a.stcd || stateFromCode, address: [a.bno, a.bnm, a.flno, a.st, a.loc, a.dst, a.stcd, a.pncd].filter(Boolean).join(', '), status: info.sts || 'Active' };
     } else {
-      const res = await fetch(`https://sheet.gstincheck.co.in/check/${encodeURIComponent(key)}/${gstin}`);
+      const res = await fetch(`https://sheet.gstincheck.co.in/check/${encodeURIComponent(key)}/${encodeURIComponent(gstin)}`);
       const json = await res.json();
       if (!json.flag) throw new Error(json.message || 'GSTIN not found');
       const d = json.data || {};
@@ -294,6 +332,25 @@ async function fetchGstinDetails(gstinInputId, prefix = 'vm') {
   }
 }
 
+function parseCsvRow(line) {
+  const out = [];
+  let cur = '', inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
+      else inQuotes = !inQuotes;
+    } else if (ch === ',' && !inQuotes) {
+      out.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out;
+}
+
 function exportCSV(which) {
   const rows = which === 'items'
     ? [['Name','SKU','Barcode','HSN','Unit','Category','Brand','PurchaseRate','SellingRate','Stock','Reorder','TaxRate'], ...st.items.map(i=>[i.name,i.sku,i.barcode,i.hsn||'',i.unit||'PCS',i.category,i.brand,i.purchaseRate,i.sellingRate,i.stock,i.reorder,i.taxRate])]
@@ -308,7 +365,7 @@ function openImportItemsCSVModal() {
   openModal('Import Items from CSV', `
     <p style="font-size:12px;color:var(--muted)">CSV columns: <code>Name, SKU, Barcode, HSN, Unit, Category, Brand, PurchaseRate, SellingRate, Stock, Reorder, TaxRate</code></p>
     <input id="csv-file-inp" type="file" accept=".csv,text/csv">
-  `, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="processItemsCSV()">Import Items</button>`);
+  `, `<button type="button" class="btn-line" onclick="closeModal()">Cancel</button><button type="button" class="btn-blue" onclick="processItemsCSV()">Import Items</button>`);
 }
 
 function processItemsCSV() {
@@ -321,7 +378,7 @@ function processItemsCSV() {
     let added = 0, skipped = 0;
     const hints = [];
     for (let idx = 1; idx < lines.length; idx++) {
-      const cols = lines[idx].split(',').map(c => c.replace(/^"|"$/g, '').trim());
+      const cols = parseCsvRow(lines[idx]);
       const name = cols[0];
       if (!name) continue;
       const sku = cols[1] || '', barcode = cols[2] || '';
@@ -338,7 +395,7 @@ function processItemsCSV() {
         sellingRate: Math.max(0, parseFloat(cols[8]) || 0),
         stock: Math.max(0, parseFloat(cols[9]) || 0),
         reorder: Math.max(0, parseFloat(cols[10]) || 5),
-        taxRate: Math.max(0, parseFloat(cols[11]) || 0),
+        taxRate: Math.min(100, Math.max(0, parseFloat(cols[11]) || 0)),
         img: thumb(name.slice(0,3).toUpperCase(), '#3f62e0')
       });
       hints.push(['items', id]);
@@ -352,8 +409,10 @@ function processItemsCSV() {
 }
 
 function backupJSON() {
+  const copy = JSON.parse(JSON.stringify(st));
+  delete copy.store?.gstApiKey;
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(st, null, 2)], { type:'application/json' }));
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(copy, null, 2)], { type:'application/json' }));
   a.download = `retail-pos-backup-${todayISO()}.json`;
   a.click();
 }
@@ -362,7 +421,7 @@ function openRestoreBackupModal() {
   openModal('Restore from JSON Backup', `
     <p style="font-size:12px;color:var(--muted)">Select a previously exported <code>retail-pos-backup-*.json</code> file to restore your store data locally and queue cloud sync.</p>
     <input id="restore-file-inp" type="file" accept=".json,application/json">
-  `, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="processRestoreBackup()">Restore Backup</button>`);
+  `, `<button type="button" class="btn-line" onclick="closeModal()">Cancel</button><button type="button" class="btn-blue" onclick="processRestoreBackup()">Restore Backup</button>`);
 }
 
 function processRestoreBackup() {
@@ -374,20 +433,129 @@ function processRestoreBackup() {
       const parsed = JSON.parse(String(reader.result || '{}'));
       if (!parsed.store || !Array.isArray(parsed.items)) throw new Error('Invalid Retail POS backup format');
       lastLocalBackupSnap = JSON.stringify(st);
-      st = Object.assign(defaultState(), parsed);
+      const base = defaultState();
+      st = Object.assign(base, parsed);
+      st.store = Object.assign(base.store, parsed.store || {}, { _updatedAt: Date.now() });
+      delete st.store.gstApiKey;
       st.store.setupDone = true;
-      st.items.forEach(x => markDirty('items', x.id));
-      st.customers.filter(x => x.id !== 'c0').forEach(x => markDirty('customers', x.id));
-      st.invoices.forEach(x => markDirty('invoices', x.id));
-      st.vendors.forEach(x => markDirty('vendors', x.id));
-      st.bills.forEach(x => markDirty('bills', x.id));
-      markDirty('settings', 'main');
+
+      const cols = ['items','customers','salesOrders','invoices','customerPayments','returns','creditNotes','adjustments','vendors','purchaseOrders','purchaseReceives','bills','paymentsMade','vendorCredits','sessions','packages'];
+      const hints = [['settings', 'main']];
+      cols.forEach(c => {
+        (st[c] || []).forEach(rec => {
+          if (rec && rec.id && !(c === 'customers' && rec.id === 'c0')) hints.push([c, rec.id]);
+        });
+      });
+
       closeModal();
-      render();
+      render(hints);
       toast('Backup restored successfully!', 'ok');
     } catch (err) {
       toast('Restore failed: ' + err.message, 'err');
     }
   };
   reader.readAsText(file);
+}
+
+function isSalespersonMode() {
+  return Boolean(IS_SALESPERSON_APP || (activeSalesperson && activeSalesperson.username));
+}
+
+function switchLoginTab(mode) {
+  if (IS_SALESPERSON_APP) mode = 'salesperson';
+  const isSales = mode === 'salesperson';
+  const oTab = document.getElementById('tab-owner-login');
+  const sTab = document.getElementById('tab-sales-login');
+  if (oTab) oTab.className = isSales ? 'btn-line' : 'btn-blue';
+  if (sTab) sTab.className = isSales ? 'btn-blue' : 'btn-line';
+  const oPanel = document.getElementById('owner-login-panel');
+  const sPanel = document.getElementById('sales-login-panel');
+  if (oPanel) oPanel.style.display = isSales ? 'none' : 'block';
+  if (sPanel) sPanel.style.display = isSales ? 'block' : 'none';
+}
+
+function findStoreWithSalesperson(username, password, storeCodeOverride = '') {
+  const uNorm = String(username || '').trim().toLowerCase();
+  const pass = String(password || '');
+  const matchInCur = (st.salespersons || []).find(sp =>
+    sp.active !== false &&
+    String(sp.username || '').trim().toLowerCase() === uNorm &&
+    String(sp.password || '') === pass
+  );
+  if (matchInCur) return { sp: matchInCur, uid: currentUser?.uid || storeCodeOverride || null, stateObj: st };
+
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (!k || !k.startsWith(LOCAL_PREFIX)) continue;
+    const uid = k.slice(LOCAL_PREFIX.length);
+    if (storeCodeOverride && uid !== storeCodeOverride) continue;
+    try {
+      const data = JSON.parse(localStorage.getItem(k));
+      const found = (data.salespersons || []).find(sp =>
+        sp.active !== false &&
+        String(sp.username || '').trim().toLowerCase() === uNorm &&
+        String(sp.password || '') === pass
+      );
+      if (found) {
+        return { sp: found, uid, stateObj: Object.assign(defaultState(), data) };
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+function loginAsSalesperson() {
+  const storeCodeInp = (document.getElementById('sp-login-store')?.value || '').trim() || (localStorage.getItem(LINKED_STORE_KEY) || '').trim();
+  const userInp = (document.getElementById('sp-login-user')?.value || '').trim();
+  const passInp = document.getElementById('sp-login-pass')?.value || '';
+  const msg = document.getElementById('auth-status-msg');
+
+  if (!userInp || !passInp) {
+    if (msg) { msg.textContent = 'Enter Salesperson Login ID and Password.'; msg.style.color = 'var(--red)'; }
+    return toast('Enter Salesperson ID and Password', 'err');
+  }
+
+  const res = findStoreWithSalesperson(userInp, passInp, storeCodeInp);
+  if (!res && storeCodeInp) {
+    try { localStorage.setItem(LINKED_STORE_KEY, storeCodeInp); } catch (_) {}
+    currentUser = { uid: storeCodeInp, email: '', displayName: userInp, photoURL: '' };
+    st = loadLocal(storeCodeInp);
+    activeSalesperson = { id: 'SP-LINK', name: userInp, username: userInp };
+    st.shell = 'pos';
+    if (activePosTab().type === 'invoice') activePosTab().salesperson = userInp;
+    document.getElementById('auth-screen').classList.add('hidden');
+    document.getElementById('setup-screen').classList.add('hidden');
+    render();
+    if (window.subscribeStoreForUid) window.subscribeStoreForUid(storeCodeInp);
+    focusScan();
+    return toast('Linked to Store & Logged in as ' + userInp, 'ok');
+  }
+
+  if (!res) {
+    if (msg) { msg.textContent = 'Invalid credentials or enter Store Link Code first.'; msg.style.color = 'var(--red)'; }
+    return toast('Invalid salesperson credentials', 'err');
+  }
+
+  if (res.uid) {
+    try { localStorage.setItem(LINKED_STORE_KEY, res.uid); } catch (_) {}
+    currentUser = { uid: res.uid, email: currentUser?.email || '', displayName: res.sp.name, photoURL: '' };
+    st = res.stateObj;
+  }
+  activeSalesperson = { id: res.sp.id, name: res.sp.name, username: res.sp.username };
+  st.shell = 'pos';
+  if (activePosTab().type === 'invoice') activePosTab().salesperson = res.sp.name;
+  document.getElementById('auth-screen').classList.add('hidden');
+  document.getElementById('setup-screen').classList.add('hidden');
+  render();
+  if (res.uid && window.subscribeStoreForUid) window.subscribeStoreForUid(res.uid);
+  focusScan();
+  toast('Logged in as Salesperson: ' + res.sp.name, 'ok');
+}
+
+function logoutSalespersonToLogin() {
+  activeSalesperson = null;
+  const passEl = document.getElementById('sp-login-pass');
+  if (passEl) passEl.value = '';
+  document.getElementById('auth-screen').classList.remove('hidden');
+  switchLoginTab('salesperson');
 }

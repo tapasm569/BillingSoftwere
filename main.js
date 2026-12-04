@@ -1,102 +1,169 @@
-const { app, BrowserWindow, ipcMain, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
+const https = require('https');
 const crypto = require('crypto');
 
 const GOOGLE_CLIENT_ID = "__GOOGLE_CLIENT_ID__";
 const GOOGLE_CLIENT_SECRET = "__GOOGLE_CLIENT_SECRET__";
 
 const APP_PORT = 48120;
-const OAUTH_PORT = 48123;
-const REDIRECT_URI = `http://127.0.0.1:${OAUTH_PORT}/callback`;
-
-const GST_STATES = {
-  '01':'Jammu & Kashmir','02':'Himachal Pradesh','03':'Punjab','04':'Chandigarh',
-  '05':'Uttarakhand','06':'Haryana','07':'Delhi','08':'Rajasthan','09':'Uttar Pradesh',
-  '10':'Bihar','11':'Sikkim','12':'Arunachal Pradesh','13':'Nagaland','14':'Manipur',
-  '15':'Mizoram','16':'Tripura','17':'Meghalaya','18':'Assam','19':'West Bengal',
-  '20':'Jharkhand','21':'Odisha','22':'Chhattisgarh','23':'Madhya Pradesh','24':'Gujarat',
-  '26':'Dadra & Nagar Haveli and Daman & Diu','27':'Maharashtra','29':'Karnataka',
-  '30':'Goa','31':'Lakshadweep','32':'Kerala','33':'Tamil Nadu','34':'Puducherry',
-  '35':'Andaman & Nicobar','36':'Telangana','37':'Andhra Pradesh','38':'Ladakh'
-};
-
 let mainWindow = null;
 let appServer = null;
 let activeOAuthServer = null;
 
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
-  app.quit();
-} else {
-  app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
-  });
+const ALLOWED_STATIC = new Set([
+  'index.html',
+  'styles.css',
+  'js/state.js',
+  'js/firebase-sync.js',
+  'js/pos-counter.js',
+  'js/back-office.js'
+]);
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8'
+};
+
+function isSalespersonBuild() {
+  if (process.argv.includes('--salesperson-only')) return true;
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
+    return Boolean(pkg.salespersonOnly);
+  } catch (_) {
+    return false;
+  }
 }
 
 function startLocalAppServer() {
-  const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml" };
   return new Promise((resolve) => {
     appServer = http.createServer((req, res) => {
-      const cleanPath = decodeURIComponent((req.url || "/").split("?")[0]);
-      const rel = cleanPath === "/" ? "index.html" : cleanPath.replace(/^\/+/, "");
-      const filePath = path.join(__dirname, rel);
-      if (!filePath.startsWith(__dirname)) { res.writeHead(403); res.end(); return; }
+      const cleanPath = decodeURIComponent((req.url || '/').split('?')[0]);
+      const rel = cleanPath === '/' ? 'index.html' : cleanPath.replace(/^\/+/, '');
+      if (!ALLOWED_STATIC.has(rel)) {
+        res.writeHead(403, { 'Content-Type': 'text/plain' });
+        res.end('Forbidden');
+        return;
+      }
+      const rootDir = path.resolve(__dirname);
+      const filePath = path.resolve(rootDir, rel);
+      const relCheck = path.relative(rootDir, filePath);
+      if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+        res.writeHead(403, { 'Content-Type': 'text/plain' });
+        res.end('Forbidden');
+        return;
+      }
       fs.readFile(filePath, (err, content) => {
-        if (err) { res.writeHead(404, { "Content-Type": "text/plain" }); res.end("Not found"); return; }
+        if (err) {
+          res.writeHead(404, { 'Content-Type': 'text/plain' });
+          res.end('Not found');
+          return;
+        }
         const ext = path.extname(filePath).toLowerCase();
-        res.writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream" });
+        res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
         res.end(content);
       });
     });
-    appServer.on("error", () => {
-      appServer.listen(0, "127.0.0.1", () => resolve(appServer.address().port));
+
+    appServer.on('error', () => {
+      appServer.listen(0, '127.0.0.1', () => resolve(appServer.address().port));
     });
-    appServer.listen(APP_PORT, "127.0.0.1", () => resolve(APP_PORT));
+    appServer.listen(APP_PORT, '127.0.0.1', () => resolve(APP_PORT));
   });
 }
 
 async function createWindow() {
   const port = await startLocalAppServer();
+  const spMode = isSalespersonBuild();
   mainWindow = new BrowserWindow({
-    width: 1366,
+    width: 1360,
     height: 820,
     minWidth: 1024,
     minHeight: 680,
-    title: 'Retail POS',
-    backgroundColor: '#222c54',
+    title: spMode ? 'Retail POS — Salesperson' : 'Retail POS',
+    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: false
+      nodeIntegration: false
     }
   });
-
-  Menu.setApplicationMenu(null);
-  mainWindow.maximize();
-  mainWindow.loadURL(`http://localhost:${port}`);
-
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('http://localhost') || url.startsWith('http://127.0.0.1')) {
-      return { action: 'allow' };
-    }
-    shell.openExternal(url);
-    return { action: 'deny' };
-  });
-
-  mainWindow.on('closed', () => { mainWindow = null; });
+  mainWindow.loadURL(`http://127.0.0.1:${port}${spMode ? '/?app=salesperson' : ''}`);
 }
 
-ipcMain.handle('google-signin', () => {
-  if (!GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID.startsWith("__") || !GOOGLE_CLIENT_SECRET || GOOGLE_CLIENT_SECRET.startsWith("__")) {
-    return Promise.reject(
-      new Error('Google Desktop OAuth secrets were not configured during build. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in GitHub Repository Secrets and rebuild.')
-    );
+app.whenReady().then(createWindow);
+app.on('window-all-closed', () => {
+  if (appServer) { try { appServer.close(); } catch (_) {} }
+  if (process.platform !== 'darwin') app.quit();
+});
+
+ipcMain.handle('is-salesperson-app', () => isSalespersonBuild());
+
+function postForm(urlStr, paramsObj) {
+  return new Promise((resolve, reject) => {
+    const body = new URLSearchParams(paramsObj).toString();
+    const u = new URL(urlStr);
+    const req = https.request({
+      hostname: u.hostname,
+      path: u.pathname,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Content-Length': Buffer.byteLength(body)
+      }
+    }, (res) => {
+      let raw = '';
+      res.on('data', (c) => (raw += c));
+      res.on('end', () => {
+        try {
+          const json = JSON.parse(raw);
+          if (res.statusCode >= 400 || json.error) {
+            return reject(new Error(json.error_description || json.error || `HTTP ${res.statusCode}`));
+          }
+          resolve(json);
+        } catch (e) {
+          reject(e);
+        }
+      });
+    });
+    req.on('error', reject);
+    req.write(body);
+    req.end();
+  });
+}
+
+function getJson(urlStr, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(urlStr);
+    const req = https.request({
+      hostname: u.hostname,
+      path: u.pathname + u.search,
+      method: 'GET',
+      headers
+    }, (res) => {
+      let raw = '';
+      res.on('data', (c) => (raw += c));
+      res.on('end', () => {
+        try {
+          const json = JSON.parse(raw);
+          if (res.statusCode >= 400) return reject(new Error(json.message || `HTTP ${res.statusCode}`));
+          resolve(json);
+        } catch (e) {
+          reject(e);
+        }
+      });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+ipcMain.handle('google-signin', async () => {
+  if (!GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID.startsWith('__') || !GOOGLE_CLIENT_SECRET || GOOGLE_CLIENT_SECRET.startsWith('__')) {
+    throw new Error('Google Desktop OAuth secrets were not configured during build.');
   }
   if (activeOAuthServer) {
     try { activeOAuthServer.close(); } catch (_) {}
@@ -104,28 +171,38 @@ ipcMain.handle('google-signin', () => {
   }
 
   return new Promise((resolve, reject) => {
-    const verifier = crypto.randomBytes(32).toString('base64url');
-    const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
-    const stateToken = crypto.randomBytes(16).toString('hex');
-
-    const timeout = setTimeout(() => {
-      if (activeOAuthServer) { try { activeOAuthServer.close(); } catch (_) {} activeOAuthServer = null; }
-      reject(new Error('Google Sign-In timed out.'));
-    }, 180000);
+    const state = crypto.randomBytes(16).toString('hex');
+    const codeVerifier = crypto.randomBytes(32).toString('base64url');
+    const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
 
     const server = http.createServer(async (req, res) => {
       try {
-        const reqUrl = new URL(req.url, REDIRECT_URI);
-        if (reqUrl.pathname !== '/callback') { res.writeHead(404); res.end(); return; }
+        const u = new URL(req.url, 'http://127.0.0.1');
+        if (u.pathname !== '/callback') { res.writeHead(404); res.end(); return; }
+        const err = u.searchParams.get('error');
+        const code = u.searchParams.get('code');
+        const retState = u.searchParams.get('state');
+        if (err || !code || retState !== state) {
+          res.writeHead(400, { 'Content-Type': 'text/html' });
+          res.end('<h3>Google Sign-In cancelled or invalid state. You may close this tab.</h3>');
+          server.close();
+          activeOAuthServer = null;
+          return reject(new Error(err || 'OAuth callback error'));
+        }
 
-        const code = reqUrl.searchParams.get('code');
-        const returnedState = reqUrl.searchParams.get('state');
-        const errorParam = reqUrl.searchParams.get('error');
+        const port = server.address().port;
+        const redirectUri = `http://127.0.0.1:${port}/callback`;
+        const tokens = await postForm('https://oauth2.googleapis.com/token', {
+          client_id: GOOGLE_CLIENT_ID,
+          client_secret: GOOGLE_CLIENT_SECRET,
+          code,
+          code_verifier: codeVerifier,
+          grant_type: 'authorization_code',
+          redirect_uri: redirectUri
+        });
 
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end('<div style="font-family:Segoe UI,sans-serif;text-align:center;margin-top:60px"><h2 style="color:#16a34a">Sign-In Complete</h2><p>Close this tab and return to <b>BillingSoftwere POS</b>.</p></div>');
-
-        clearTimeout(timeout);
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end('<html><body style="font-family:sans-serif;text-align:center;padding:40px"><h2>Sign-In Complete</h2><p>You can close this browser window and return to Retail POS.</p><script>window.close()</script></body></html>');
         server.close();
         activeOAuthServer = null;
 
@@ -133,103 +210,97 @@ ipcMain.handle('google-signin', () => {
           if (mainWindow.isMinimized()) mainWindow.restore();
           mainWindow.focus();
         }
-        if (errorParam || !code) return reject(new Error(errorParam || 'Sign-in cancelled'));
-        if (returnedState !== stateToken) return reject(new Error('OAuth state mismatch'));
-
-        const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({
-            code, client_id: GOOGLE_CLIENT_ID, client_secret: GOOGLE_CLIENT_SECRET,
-            redirect_uri: REDIRECT_URI, grant_type: 'authorization_code', code_verifier: verifier
-          })
-        });
-        const tokens = await tokenRes.json();
-        if (!tokens.id_token) return reject(new Error(tokens.error_description || 'Token exchange failed'));
-        resolve({ idToken: tokens.id_token });
-      } catch (err) {
-        clearTimeout(timeout);
+        resolve({ idToken: tokens.id_token, accessToken: tokens.access_token });
+      } catch (e) {
+        res.writeHead(500, { 'Content-Type': 'text/html' });
+        res.end('<h3>Sign-In token exchange failed. You may close this tab and retry in Retail POS.</h3>');
         try { server.close(); } catch (_) {}
         activeOAuthServer = null;
-        reject(err);
+        reject(e);
       }
     });
 
     activeOAuthServer = server;
-    server.on('error', (err) => { clearTimeout(timeout); reject(new Error('OAuth port busy: ' + err.message)); });
-    server.listen(OAUTH_PORT, '127.0.0.1', () => {
-      const authUrl = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
-        client_id: GOOGLE_CLIENT_ID, redirect_uri: REDIRECT_URI, response_type: 'code',
-        scope: 'openid email profile', prompt: 'select_account',
-        state: stateToken, code_challenge: challenge, code_challenge_method: 'S256'
-      });
-      shell.openExternal(authUrl);
+    server.on('error', (err) => {
+      activeOAuthServer = null;
+      reject(err);
+    });
+
+    server.listen(0, '127.0.0.1', () => {
+      const port = server.address().port;
+      const redirectUri = `http://127.0.0.1:${port}/callback`;
+      const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+      authUrl.searchParams.set('client_id', GOOGLE_CLIENT_ID);
+      authUrl.searchParams.set('redirect_uri', redirectUri);
+      authUrl.searchParams.set('response_type', 'code');
+      authUrl.searchParams.set('scope', 'openid email profile');
+      authUrl.searchParams.set('code_challenge', codeChallenge);
+      authUrl.searchParams.set('code_challenge_method', 'S256');
+      authUrl.searchParams.set('state', state);
+      authUrl.searchParams.set('prompt', 'select_account');
+      shell.openExternal(authUrl.toString());
     });
   });
 });
 
-ipcMain.handle('lookup-gstin', async (_event, { provider, apiKey, gstin }) => {
+ipcMain.handle('lookup-gstin', async (_evt, { provider, apiKey, gstin }) => {
   const g = String(gstin || '').trim().toUpperCase();
-  const stateFallback = GST_STATES[g.slice(0, 2)] || '';
-
-  if (provider === 'gstinapi') {
-    const res = await fetch(`https://www.gstinapi.in/v1/gstin/${g}`, { headers: { 'x-api-key': apiKey } });
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.message || 'GSTIN lookup failed');
-    const d = json.data || json;
-    return {
-      tradeName: d.trade_name || d.legal_name || '', legalName: d.legal_name || '',
-      state: GST_STATES[d.state_code] || stateFallback,
-      address: [d.address, d.pincode].filter(Boolean).join(', '),
-      status: d.status || 'Active', taxpayerType: d.taxpayer_type || 'Regular'
-    };
+  if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(g) && g !== '00AAAAA0000A1ZT') {
+    throw new Error('Invalid GSTIN format');
   }
+  const safeG = encodeURIComponent(g);
   if (provider === 'appyflow') {
-    const res = await fetch(`https://appyflow.in/api/verifyGST?gstNo=${g}&key_secret=${encodeURIComponent(apiKey)}`);
-    const json = await res.json();
+    const json = await getJson(`https://appyflow.in/api/verifyGST?gstNo=${safeG}&key_secret=${encodeURIComponent(apiKey)}`);
     if (json.error) throw new Error(json.message || 'AppyFlow error');
     const info = json.taxpayerInfo || {}, a = info.pradr?.addr || {};
     return {
-      tradeName: info.tradeNam || info.lgnm || '', legalName: info.lgnm || '',
-      state: a.stcd || stateFallback,
+      tradeName: info.tradeNam || info.lgnm || '',
+      legalName: info.lgnm || '',
+      state: a.stcd || '',
       address: [a.bno, a.bnm, a.flno, a.st, a.loc, a.dst, a.stcd, a.pncd].filter(Boolean).join(', '),
-      status: info.sts || 'Active', taxpayerType: info.dty || 'Regular'
+      status: info.sts || 'Active'
     };
   }
-  const res = await fetch(`https://sheet.gstincheck.co.in/check/${encodeURIComponent(apiKey)}/${g}`);
-  const json = await res.json();
-  if (!json.flag) throw new Error(json.message || 'GSTIN not found');
-  const d = json.data || {};
+  if (provider === 'gstincheck') {
+    const json = await getJson(`https://sheet.gstincheck.co.in/check/${encodeURIComponent(apiKey)}/${safeG}`);
+    if (!json.flag) throw new Error(json.message || 'GSTIN not found');
+    const d = json.data || {};
+    return {
+      tradeName: d.tradeNam || d.lgnm || '',
+      legalName: d.lgnm || '',
+      state: d.pradr?.addr?.stcd || '',
+      address: d.pradr?.adr || '',
+      status: d.sts || 'Active'
+    };
+  }
+  const json = await getJson(`https://www.gstinapi.in/v1/gstin/${safeG}`, { 'x-api-key': apiKey });
+  const d = json.data || json;
   return {
-    tradeName: d.tradeNam || d.lgnm || '', legalName: d.lgnm || '',
-    state: d.pradr?.addr?.stcd || stateFallback, address: d.pradr?.adr || '',
-    status: d.sts || 'Active', taxpayerType: d.dty || 'Regular'
+    tradeName: d.trade_name || d.legal_name || '',
+    legalName: d.legal_name || '',
+    state: d.state || '',
+    address: [d.address, d.pincode].filter(Boolean).join(', '),
+    status: d.status || 'Active'
   };
 });
 
-ipcMain.handle('silent-print', async (_event, options) => {
+ipcMain.handle('silent-print', async () => {
   if (!mainWindow) return { ok: false };
   return new Promise((resolve) => {
-    mainWindow.webContents.print({ silent: true, printBackground: true, ...options }, (ok, err) => resolve({ ok, error: err || null }));
+    mainWindow.webContents.print({ silent: false, printBackground: true }, (success, err) => {
+      resolve({ ok: success, error: err });
+    });
   });
 });
 
-ipcMain.handle('save-backup', async (_event, jsonString) => {
-  const dir = path.join(app.getPath('userData'), 'backups');
-  fs.mkdirSync(dir, { recursive: true });
-  const stamp = new Date().toISOString().slice(0, 10);
-  const file = path.join(dir, `pos-backup-${stamp}.json`);
-  fs.writeFileSync(file, jsonString, 'utf8');
-  const files = fs.readdirSync(dir).filter(f => f.startsWith('pos-backup-')).sort();
-  while (files.length > 14) fs.unlinkSync(path.join(dir, files.shift()));
-  return { ok: true, path: file };
-});
-
-ipcMain.handle('get-app-info', () => ({ version: app.getVersion(), userData: app.getPath('userData') }));
-
-app.whenReady().then(createWindow);
-app.on('window-all-closed', () => {
-  if (appServer) { try { appServer.close(); } catch (_) {} }
-  if (activeOAuthServer) { try { activeOAuthServer.close(); } catch (_) {} }
-  if (process.platform !== 'darwin') app.quit();
+ipcMain.handle('save-backup', async (_evt, jsonText) => {
+  try {
+    const dir = path.join(app.getPath('userData'), 'backups');
+    await fs.promises.mkdir(dir, { recursive: true });
+    const day = new Date().toISOString().slice(0, 10);
+    await fs.promises.writeFile(path.join(dir, `retail-pos-${day}.json`), String(jsonText), 'utf8');
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
 });
