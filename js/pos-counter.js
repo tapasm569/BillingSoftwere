@@ -99,6 +99,7 @@ function render(dirtyHints = []) {
 }
 
 function renderPosShell(root) {
+  const spMode = isSalespersonMode();
   const tab = activePosTab();
   const totalDueCount = st.invoices.filter(i => i.status !== 'Void' && (i.balanceDue || 0) > 0).length;
   root.innerHTML = `
@@ -129,6 +130,7 @@ function renderPosShell(root) {
 }
 
 function renderInvoiceBody(body, tab) {
+  const spMode = isSalespersonMode();
   const c = calcCart(tab), cust = getCust(tab.customerId);
   const activeItems = st.items.filter(i => i.status !== 'Inactive');
   const plObj = getPriceListObj(tab.priceListId);
