@@ -559,3 +559,201 @@ function logoutSalespersonToLogin() {
   document.getElementById('auth-screen').classList.remove('hidden');
   switchLoginTab('salesperson');
 }
+
+/* ==================== ZOHO POS CSV MIGRATION WIZARD ==================== */
+function openZohoMigrationModal() {
+  openModal('Migrate Data from Zoho POS', `
+    <p style="font-size:12px;color:var(--muted);line-height:1.45">
+      Export your CSV files from <b>Zoho POS</b> (Items, Customers, Vendors) and upload them below.
+      Columns are auto-detected from Zoho's standard export format.
+    </p>
+    <div style="display:flex;flex-direction:column;gap:10px;margin-top:6px">
+      <div style="border:1px solid var(--border);border-radius:6px;padding:10px;background:var(--bg-sub)">
+        <div style="font-weight:600;margin-bottom:4px">1. Zoho POS Items CSV</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input id="zm-items-file" type="file" accept=".csv,text/csv" style="flex:1">
+          <button type="button" class="btn-blue" onclick="importZohoCSV('items')">Import Items</button>
+        </div>
+      </div>
+
+      <div style="border:1px solid var(--border);border-radius:6px;padding:10px;background:var(--bg-sub)">
+        <div style="font-weight:600;margin-bottom:4px">2. Zoho POS Customers CSV</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input id="zm-cust-file" type="file" accept=".csv,text/csv" style="flex:1">
+          <button type="button" class="btn-blue" onclick="importZohoCSV('customers')">Import Customers</button>
+        </div>
+      </div>
+
+      <div style="border:1px solid var(--border);border-radius:6px;padding:10px;background:var(--bg-sub)">
+        <div style="font-weight:600;margin-bottom:4px">3. Zoho POS Vendors CSV</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input id="zm-vend-file" type="file" accept=".csv,text/csv" style="flex:1">
+          <button type="button" class="btn-blue" onclick="importZohoCSV('vendors')">Import Vendors</button>
+        </div>
+      </div>
+
+      <div id="zm-log" style="font-size:12px;color:var(--green);min-height:18px"></div>
+    </div>
+  `, `<button type="button" class="btn-line" onclick="closeModal()">Done</button>`, true);
+}
+
+function zohoCol(rowObj, candidates) {
+  for (const c of candidates) {
+    const k = c.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (rowObj[k] !== undefined && String(rowObj[k]).trim() !== '') {
+      return String(rowObj[k]).trim();
+    }
+  }
+  return '';
+}
+
+function parseZohoNum(val, fallback = 0) {
+  const cleaned = String(val || '').replace(/[^0-9.-]/g, '');
+  const n = parseFloat(cleaned);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function resolveZohoState(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return st.store.state || 'West Bengal';
+  // Match 2-digit GST state code prefix if present (e.g. "19-West Bengal" or "WB")
+  const codeMatch = s.match(/^(\d{2})/);
+  if (codeMatch && GST_STATES[codeMatch[1]]) return GST_STATES[codeMatch[1]];
+  const norm = normState(s);
+  const found = Object.values(GST_STATES).find(v => normState(v) === norm || normState(v).includes(norm));
+  return found || st.store.state || 'West Bengal';
+}
+
+function importZohoCSV(kind) {
+  const inputId = kind === 'items' ? 'zm-items-file' : kind === 'customers' ? 'zm-cust-file' : 'zm-vend-file';
+  const file = document.getElementById(inputId)?.files?.[0];
+  if (!file) return toast(`Select a Zoho ${kind} CSV file first`, 'err');
+
+  const reader = new FileReader();
+  reader.onload = () => {
+    const text = String(reader.result || '').replace(/^\uFEFF/, '');
+    const lines = text.split(/\r?\n/).filter(l => l.trim());
+    if (lines.length < 2) return toast('CSV file has no data rows', 'err');
+
+    const rawHeaders = parseCsvRow(lines[0]);
+    const normHeaders = rawHeaders.map(h => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
+
+    let added = 0, skipped = 0;
+    const hints = [];
+
+    for (let i = 1; i < lines.length; i++) {
+      const cols = parseCsvRow(lines[i]);
+      const row = {};
+      normHeaders.forEach((h, idx) => { row[h] = cols[idx] ?? ''; });
+
+      if (kind === 'items') {
+        const name = zohoCol(row, ['Item Name', 'Name', 'Product Name']);
+        if (!name) continue;
+        const sku = zohoCol(row, ['SKU', 'Item Code']);
+        const barcode = zohoCol(row, ['UPC', 'EAN', 'ISBN', 'Barcode', 'Part Number']);
+        if ((sku && st.items.some(x => x.sku && x.sku.toLowerCase() === sku.toLowerCase())) ||
+            (barcode && st.items.some(x => x.barcode && x.barcode === barcode))) {
+          skipped++; continue;
+        }
+        const category = zohoCol(row, ['Category Name', 'Item Group Name', 'Category', 'Group']) || 'General';
+        st.itemGroups = st.itemGroups || [];
+        if (!st.itemGroups.some(g => g.name.toLowerCase() === category.toLowerCase())) {
+          st.itemGroups.push({ id: genDocId('GRP-'), name: category, desc: 'Imported from Zoho POS' });
+          hints.push(['settings', 'main']);
+        }
+        const statusRaw = zohoCol(row, ['Status']).toLowerCase();
+        const taxRaw = zohoCol(row, ['Intra State Tax Rate', 'Tax Percentage', 'Tax Rate', 'GST %', 'Intra State Tax Name']);
+        const id = genDocId('ITM-');
+        st.items.unshift({
+          id,
+          name,
+          sku,
+          barcode,
+          hsn: zohoCol(row, ['HSN/SAC', 'HSN', 'SAC']),
+          unit: zohoCol(row, ['Unit', 'Usage unit']) || 'PCS',
+          category,
+          brand: zohoCol(row, ['Brand', 'Manufacturer']),
+          manufacturer: zohoCol(row, ['Manufacturer', 'Brand']),
+          account: 'Sales',
+          status: statusRaw === 'inactive' ? 'Inactive' : 'Active',
+          purchaseRate: Math.max(0, parseZohoNum(zohoCol(row, ['Purchase Rate', 'Purchase Price', 'Cost Price']), 0)),
+          sellingRate: Math.max(0, parseZohoNum(zohoCol(row, ['Rate', 'Selling Price', 'Sales Rate', 'MRP']), 0)),
+          stock: Math.max(0, parseZohoNum(zohoCol(row, ['Stock On Hand', 'Opening Stock', 'Available Stock', 'Stock']), 0)),
+          reorder: Math.max(0, parseZohoNum(zohoCol(row, ['Reorder Point', 'Reorder Level']), 5)),
+          taxRate: Math.min(100, Math.max(0, parseZohoNum(taxRaw, 0))),
+          img: thumb(name.slice(0, 3).toUpperCase(), '#3f62e0')
+        });
+        hints.push(['items', id]);
+        added++;
+      } else if (kind === 'customers') {
+        const name = zohoCol(row, ['Display Name', 'Customer Name', 'Contact Name', 'Name']);
+        if (!name || name.toLowerCase() === 'walk-in customer') continue;
+        const phone = zohoCol(row, ['MobilePhone', 'Phone', 'Mobile', 'Work Phone']);
+        if (st.customers.some(c => c.name.toLowerCase() === name.toLowerCase() && (!phone || c.phone === phone))) {
+          skipped++; continue;
+        }
+        const addr = [
+          zohoCol(row, ['Billing Address', 'Billing Street', 'Address']),
+          zohoCol(row, ['Billing City', 'City']),
+          zohoCol(row, ['Billing Code', 'Pincode'])
+        ].filter(Boolean).join(', ');
+        const id = genDocId('CUST-');
+        st.customers.push({
+          id,
+          name,
+          phone,
+          email: zohoCol(row, ['EmailID', 'Email', 'Email Address']),
+          gstin: zohoCol(row, ['GST Identification Number (GSTIN)', 'GSTIN', 'Tax ID']).toUpperCase(),
+          state: resolveZohoState(zohoCol(row, ['Place of Supply', 'Billing State', 'State'])),
+          address: addr,
+          receivables: Math.max(0, parseZohoNum(zohoCol(row, ['Opening Balance', 'Receivables', 'Unused Receivables']), 0)),
+          credits: Math.max(0, parseZohoNum(zohoCol(row, ['Unused Credits', 'Credits']), 0)),
+          loyalty: 0,
+          type: zohoCol(row, ['Customer Sub Type', 'Type']) || 'Business',
+          terms: zohoCol(row, ['Payment Terms Label', 'Payment Terms']) || 'Due On Receipt',
+          comments: []
+        });
+        hints.push(['customers', id]);
+        added++;
+      } else if (kind === 'vendors') {
+        const name = zohoCol(row, ['Display Name', 'Vendor Name', 'Contact Name', 'Name']);
+        if (!name) continue;
+        if (st.vendors.some(v => v.name.toLowerCase() === name.toLowerCase())) {
+          skipped++; continue;
+        }
+        const addr = [
+          zohoCol(row, ['Billing Address', 'Billing Street', 'Address']),
+          zohoCol(row, ['Billing City', 'City']),
+          zohoCol(row, ['Billing Code', 'Pincode'])
+        ].filter(Boolean).join(', ');
+        const id = genDocId('VND-');
+        st.vendors.unshift({
+          id,
+          name,
+          company: zohoCol(row, ['Company Name', 'Company']) || name,
+          contact: zohoCol(row, ['First Name', 'Primary Contact']),
+          phone: zohoCol(row, ['MobilePhone', 'Phone', 'Work Phone']),
+          email: zohoCol(row, ['EmailID', 'Email']),
+          gstin: zohoCol(row, ['GST Identification Number (GSTIN)', 'GSTIN']).toUpperCase(),
+          state: resolveZohoState(zohoCol(row, ['Source of Supply', 'Billing State', 'State'])),
+          terms: zohoCol(row, ['Payment Terms Label', 'Payment Terms']) || 'Net 15',
+          address: addr,
+          status: 'Active',
+          unusedCredits: 0,
+          comments: [],
+          timeline: []
+        });
+        hints.push(['vendors', id]);
+        added++;
+      }
+    }
+
+    st.store._updatedAt = Date.now();
+    render(hints);
+    const logEl = document.getElementById('zm-log');
+    const summary = `✓ Imported ${added} Zoho ${kind}${skipped ? ` (${skipped} duplicates skipped)` : ''}.`;
+    if (logEl) logEl.textContent = summary;
+    toast(summary, 'ok');
+  };
+  reader.readAsText(file);
+}
