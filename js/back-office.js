@@ -272,26 +272,203 @@ function saveNewItemGroup() {
 
 /* ==================== DASHBOARD, SESSIONS, ITEMS, SALES, PURCHASES, REPORTS & SETTINGS ==================== */
 function renderDashboard(main) {
-  const validInvs = st.invoices.filter(i => i.status !== 'Void' && i.status !== 'Returned');
-  const returnsTotal = st.returns.reduce((s, r) => s + Number(r.amount || 0), 0);
-  const netSales = Math.max(0, validInvs.reduce((s, i) => s + Number(i.summary.total || 0), 0) - st.returns.filter(r => {
+  const period = st.dashPeriod || 'This Month';
+  const now = new Date();
+  const todayIso = todayISO();
+  const monthPrefix = todayIso.slice(0, 7);
+  const sevenAgo = new Date(now.getTime() - 6 * 86400000).toISOString().slice(0, 10);
+
+  const inPeriod = (iso) => {
+    if (!iso || period === 'All Time') return true;
+    if (period === 'Today') return iso === todayIso;
+    if (period === 'Last 7 Days') return iso >= sevenAgo && iso <= todayIso;
+    return iso.startsWith(monthPrefix);
+  };
+
+  const validInvs = st.invoices.filter(i => i.status !== 'Void' && i.status !== 'Returned' && inPeriod(i.dateISO));
+  const periodReturns = st.returns.filter(r => inPeriod(r.dateISO));
+  const partialRetDed = periodReturns.filter(r => {
     const inv = st.invoices.find(x => x.id === r.invId);
     return inv && inv.status === 'Partially Returned';
-  }).reduce((s, r) => s + Number(r.amount || 0), 0));
+  }).reduce((s, r) => s + Number(r.amount || 0), 0);
+
+  const grossSales = validInvs.reduce((s, i) => s + Number(i.summary?.total || 0), 0);
+  const netSales = Math.max(0, +(grossSales - partialRetDed).toFixed(2));
+  const totalTax = validInvs.reduce((s, i) => s + Number(i.summary?.taxSum || 0), 0);
+  const avgOrder = validInvs.length ? +(netSales / validInvs.length).toFixed(2) : 0;
+
+  let totalCost = 0;
+  validInvs.forEach(inv => (inv.items || []).forEach(l => {
+    const netQty = Math.max(0, Number(l.qty || 0) - Number(l.returnedQty || 0));
+    const cost = Number(getItem(l.itemId)?.purchaseRate || 0);
+    totalCost += netQty * cost;
+  }));
+  const estProfit = +(netSales - totalTax - totalCost).toFixed(2);
 
   const rec = st.customers.reduce((s, c) => s + Number(c.receivables || 0), 0);
   const pay = st.bills.filter(b => b.status !== 'Void' && b.status !== 'Draft').reduce((s, b) => s + Number(b.balance || 0), 0);
+  const totalPurchases = st.bills.filter(b => b.status !== 'Void' && b.status !== 'Draft').reduce((s, b) => s + Number(b.total || 0), 0);
 
-  main.innerHTML = `<div class="o-hdr"><div class="o-title">Dashboard — ${esc(st.store.name || 'Retail POS')}</div><div style="display:flex;gap:8px"><button class="btn-line" onclick="openItemModal()">+ Add Item</button><button class="btn-blue" onclick="goPos()">Open POS Billing</button></div></div>
-    <div class="o-scroll" style="padding:18px">
-      <div class="kpi-4">
-        <div class="kpi-c"><div class="kpi-l">Net Sales</div><div class="kpi-v" style="color:var(--blue)">${fmt(netSales)}</div></div>
-        <div class="kpi-c"><div class="kpi-l">Due / Receivables</div><div class="kpi-v" style="color:var(--amber)">${fmt(rec)}</div></div>
-        <div class="kpi-c"><div class="kpi-l">Vendor Payables</div><div class="kpi-v" style="color:var(--red)">${fmt(pay)}</div></div>
-        <div class="kpi-c"><div class="kpi-l">Total Returns</div><div class="kpi-v" style="color:var(--muted)">${fmt(returnsTotal)}</div></div>
+  // 1. Daily Sales Trend (Last 10 days)
+  const days = [];
+  for (let d = 9; d >= 0; d--) {
+    const dt = new Date(now.getTime() - d * 86400000);
+    const iso = dt.toISOString().slice(0, 10);
+    const lbl = dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+    const daySum = st.invoices
+      .filter(i => i.status !== 'Void' && i.status !== 'Returned' && i.dateISO === iso)
+      .reduce((s, i) => s + Number(i.summary?.total || 0), 0);
+    days.push({ iso, lbl, val: +daySum.toFixed(2) });
+  }
+  const maxDay = Math.max(1, ...days.map(d => d.val));
+
+  // 2. Payment Mode Breakdown (Donut SVG)
+  const modeTotals = { Cash: 0, UPI: 0, Card: 0, Due: 0 };
+  validInvs.forEach(inv => {
+    (inv.payments || []).forEach(p => {
+      const m = String(p.mode || '');
+      const amt = Number(p.amount || 0);
+      if (m === 'Due Balance' || m === 'Credit Sale') modeTotals.Due += amt;
+      else if (m === 'Cash') modeTotals.Cash += amt;
+      else if (m.includes('UPI') || m.includes('Paytm')) modeTotals.UPI += amt;
+      else modeTotals.Card += amt;
+    });
+  });
+  const modeSum = Object.values(modeTotals).reduce((a, b) => a + b, 0);
+  const modePalette = [
+    { key: 'Cash', color: '#3f62e0', val: modeTotals.Cash },
+    { key: 'UPI', color: '#16a34a', val: modeTotals.UPI },
+    { key: 'Card', color: '#8b5cf6', val: modeTotals.Card },
+    { key: 'Due', color: '#f59e0b', val: modeTotals.Due }
+  ];
+  let cumPct = 0;
+  const donutSegments = modeSum > 0 ? modePalette.map(seg => {
+    const pct = (seg.val / modeSum) * 100;
+    const dash = `${pct.toFixed(2)} ${(100 - pct).toFixed(2)}`;
+    const offset = (25 - cumPct).toFixed(2);
+    cumPct += pct;
+    return `<circle cx="21" cy="21" r="15.915" fill="transparent" stroke="${seg.color}" stroke-width="5.2" stroke-dasharray="${dash}" stroke-dashoffset="${offset}"></circle>`;
+  }).join('') : `<circle cx="21" cy="21" r="15.915" fill="transparent" stroke="#e5e7eb" stroke-width="5.2"></circle>`;
+
+  // 3. Top Selling Items
+  const itemMap = {};
+  validInvs.forEach(inv => (inv.items || []).forEach(l => {
+    const netQty = Math.max(0, Number(l.qty || 0) - Number(l.returnedQty || 0));
+    if (netQty <= 0) return;
+    if (!itemMap[l.name]) itemMap[l.name] = { name: l.name, qty: 0, rev: 0 };
+    itemMap[l.name].qty += netQty;
+    itemMap[l.name].rev += netQty * Number(l.rate || 0) * (1 - (Number(l.discPct) || 0) / 100);
+  }));
+  const topItems = Object.values(itemMap).sort((a, b) => b.rev - a.rev).slice(0, 5);
+  const maxTopRev = Math.max(1, ...topItems.map(x => x.rev));
+
+  // 4. Low Stock Items
+  const lowStock = st.items.filter(i => i.status !== 'Inactive' && Number(i.stock) <= Number(i.reorder)).slice(0, 6);
+
+  main.innerHTML = `
+    <div class="o-hdr">
+      <div class="o-title">Dashboard — ${esc(st.store.name || 'Retail POS')}</div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <select onchange="st.dashPeriod=this.value;render()" style="padding:5px 9px;font-size:12px">
+          ${['Today','Last 7 Days','This Month','All Time'].map(opt => `<option ${period===opt?'selected':''}>${opt}</option>`).join('')}
+        </select>
+        <button type="button" class="btn-line" onclick="openItemModal()">+ Add Item</button>
+        <button type="button" class="btn-blue" onclick="goPos()">Open POS Billing</button>
+      </div>
+    </div>
+
+    <div class="o-scroll">
+      <div class="dash-wrap">
+        <div class="dash-kpi-grid">
+          <div class="dash-kpi">
+            <div class="dash-kpi-top"><span>Net Sales (${esc(period)})</span><span>${validInvs.length} Bills</span></div>
+            <div class="dash-kpi-val" style="color:var(--blue)">${fmt(netSales)}</div>
+            <div class="dash-kpi-sub">Avg Bill: <b>${fmt(avgOrder)}</b> • Tax: ${fmt(totalTax)}</div>
+          </div>
+          <div class="dash-kpi green">
+            <div class="dash-kpi-top"><span>Est. Gross Margin</span><span>Excl. GST</span></div>
+            <div class="dash-kpi-val" style="color:var(--green)">${fmt(estProfit)}</div>
+            <div class="dash-kpi-sub">Based on item purchase vs selling rate</div>
+          </div>
+          <div class="dash-kpi amber">
+            <div class="dash-kpi-top"><span>Customer Dues</span><span class="a-blue" onclick="goOffice('duetracker')">View All</span></div>
+            <div class="dash-kpi-val" style="color:var(--amber)">${fmt(rec)}</div>
+            <div class="dash-kpi-sub">${st.invoices.filter(i=>i.status!=='Void'&&(i.balanceDue||0)>0).length} pending due invoices</div>
+          </div>
+          <div class="dash-kpi red">
+            <div class="dash-kpi-top"><span>Vendor Payables</span><span class="a-blue" onclick="goOffice('bills')">Bills</span></div>
+            <div class="dash-kpi-val" style="color:var(--red)">${fmt(pay)}</div>
+            <div class="dash-kpi-sub">Stock Value: <b>${fmt(st.items.reduce((s,i)=>s+(Number(i.stock||0)*Number(i.purchaseRate||0)),0))}</b></div>
+          </div>
+        </div>
+
+        <div class="dash-row-2">
+          <div class="dash-card">
+            <div class="dash-card-h"><span>Daily Sales Trend (Last 10 Days)</span><span style="font-size:11.5px;color:var(--muted)">Peak: ${fmt(Math.max(...days.map(d=>d.val)))}</span></div>
+            <div class="dash-card-b">
+              <div class="bar-chart">
+                ${days.map(d => {
+                  const hPct = Math.round((d.val / maxDay) * 100);
+                  return `<div class="bar-col" title="${d.lbl}: ${fmt(d.val)}">
+                    <div class="bar-val">${d.val > 0 ? '₹' + Math.round(d.val) : ''}</div>
+                    <div class="bar-fill" style="height:${Math.max(2, hPct)}%"></div>
+                  </div>`;
+                }).join('')}
+              </div>
+              <div class="bar-lbls">${days.map(d => `<div class="bar-lbl">${d.lbl}</div>`).join('')}</div>
+            </div>
+          </div>
+
+          <div class="dash-card">
+            <div class="dash-card-h"><span>Sales by Payment Mode</span><span style="font-size:11.5px;color:var(--muted)">${esc(period)}</span></div>
+            <div class="dash-card-b">
+              <div class="donut-wrap">
+                <svg width="136" height="136" viewBox="0 0 42 42">
+                  ${donutSegments}
+                  <text x="21" y="20" text-anchor="middle" font-size="3.6" fill="#6b7280" font-weight="600">TOTAL</text>
+                  <text x="21" y="24.5" text-anchor="middle" font-size="3.8" fill="#1f2937" font-weight="700">₹${Math.round(modeSum).toLocaleString('en-IN')}</text>
+                </svg>
+                <div class="donut-legend">
+                  ${modePalette.map(m => `<div class="leg-row"><span><i class="leg-dot" style="background:${m.color}"></i>${m.key}</span><b>${fmt(m.val)}</b></div>`).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="dash-row-eq">
+          <div class="dash-card">
+            <div class="dash-card-h"><span>Top Selling Items</span><span class="a-blue" style="font-size:12px" onclick="goOffice('reports')">Full Report</span></div>
+            <div class="dash-card-b" style="justify-content:flex-start">
+              ${topItems.length ? topItems.map(it => `
+                <div class="rank-row">
+                  <div class="rank-top"><span><b>${esc(it.name)}</b> <small style="color:var(--muted)">(${it.qty.toFixed(1)} sold)</small></span><b>${fmt(it.rev)}</b></div>
+                  <div class="rank-track"><div class="rank-bar" style="width:${Math.round((it.rev / maxTopRev) * 100)}%"></div></div>
+                </div>
+              `).join('') : '<div class="empty-box" style="padding:20px">No item sales recorded in this period yet.</div>'}
+            </div>
+          </div>
+
+          <div class="dash-card">
+            <div class="dash-card-h"><span>Low Stock Alerts &amp; Purchase Summary</span><span class="a-blue" style="font-size:12px" onclick="st.itemFilter='Low Stock';goOffice('items')">Manage Stock</span></div>
+            <div class="dash-card-b" style="justify-content:flex-start;gap:10px">
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;background:var(--bg-sub);padding:10px;border-radius:6px;border:1px solid var(--border)">
+                <div><div style="font-size:10.5px;color:var(--muted);font-weight:700">TOTAL PURCHASES</div><div style="font-size:15px;font-weight:700;margin-top:2px">${fmt(totalPurchases)}</div></div>
+                <div><div style="font-size:10.5px;color:var(--muted);font-weight:700">ACTIVE CATALOG</div><div style="font-size:15px;font-weight:700;margin-top:2px">${st.items.filter(i=>i.status!=='Inactive').length} Items</div></div>
+              </div>
+              <table class="o-tbl" style="border:1px solid var(--border)">
+                <thead><tr><th>Low Stock Item</th><th class="tr-r">On Hand</th><th class="tr-r">Reorder</th></tr></thead>
+                <tbody>
+                  ${lowStock.map(i => `<tr><td class="a-blue" onclick="openItemModal('${esc(i.id)}')">${esc(i.name)}</td><td class="tr-r" style="color:var(--red);font-weight:700">${i.stock}</td><td class="tr-r">${i.reorder}</td></tr>`).join('') || '<tr><td colspan="3" style="text-align:center;color:var(--muted);padding:14px">All items are above reorder level.</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       </div>
     </div>`;
 }
+
 
 function sessionStats(ses) {
   const invs = st.invoices.filter(i => i.sessionId === ses.id && i.status !== 'Void' && i.status !== 'Returned');
