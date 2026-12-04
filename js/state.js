@@ -811,3 +811,72 @@ async function submitInlineGstCaptcha(gstin, prefix, fallbackState) {
     await openInlineGstCaptcha(gstin, prefix, fallbackState);
   }
 }
+
+/* ==================== IN-APP UPDATE CHECKER ==================== */
+let latestUpdateInfo = null;
+
+async function checkForAppUpdates(manual = false) {
+  if (!window.posAPI?.checkAppUpdate) {
+    if (manual) toast('In-app updates are only available in the Windows desktop app', 'warn');
+    return;
+  }
+  if (!navigator.onLine) {
+    if (manual) toast('Connect to the internet to check for updates', 'warn');
+    return;
+  }
+  if (manual) toast('Checking for updates...', 'ok');
+  try {
+    const info = await window.posAPI.checkAppUpdate();
+    latestUpdateInfo = info;
+    if (info.updateAvailable) {
+      openModal('Update Available — v' + info.latestVersion, `
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <div style="font-size:13px">A new version of <b>${IS_SALESPERSON_APP ? 'Retail POS Salesperson' : 'Retail POS'}</b> is ready.</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;background:var(--bg-sub);padding:10px;border-radius:6px;border:1px solid var(--border)">
+            <div><div style="font-size:11px;color:var(--muted)">CURRENT VERSION</div><b>v${esc(info.currentVersion)}</b></div>
+            <div><div style="font-size:11px;color:var(--muted)">LATEST VERSION</div><b style="color:var(--green)">v${esc(info.latestVersion)}</b></div>
+          </div>
+          ${info.releaseNotes ? `<div style="font-size:12px;color:var(--muted);max-height:140px;overflow-y:auto;white-space:pre-line;border:1px solid var(--border);padding:8px;border-radius:5px">${esc(info.releaseNotes)}</div>` : ''}
+          <div id="upd-dl-status" style="font-size:12px;color:var(--blue)"></div>
+        </div>
+      `, `
+        <button type="button" class="btn-line" onclick="closeModal()">Later</button>
+        <button type="button" class="btn-line" onclick="window.posAPI.openExternalUrl('${esc(info.releaseUrl)}')">View on GitHub</button>
+        ${info.downloadUrl ? `<button id="btn-dl-upd" type="button" class="btn-green" onclick="startAppUpdateDownload()">Download &amp; Install</button>` : ''}
+      `);
+    } else if (manual) {
+      toast('You are on the latest version (v' + info.currentVersion + ')', 'ok');
+    }
+  } catch (err) {
+    if (manual) toast('Update check failed: ' + err.message, 'err');
+  }
+}
+
+async function startAppUpdateDownload() {
+  if (!latestUpdateInfo?.downloadUrl) return;
+  const btn = document.getElementById('btn-dl-upd');
+  const statusEl = document.getElementById('upd-dl-status');
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.textContent = 'Downloading ' + latestUpdateInfo.fileName + ' to your Downloads folder...';
+  try {
+    await window.posAPI.downloadAppUpdate({
+      downloadUrl: latestUpdateInfo.downloadUrl,
+      fileName: latestUpdateInfo.fileName
+    });
+    if (statusEl) {
+      statusEl.style.color = 'var(--green)';
+      statusEl.textContent = 'Installer launched! Follow the setup window to finish updating.';
+    }
+    toast('Update downloaded and installer launched', 'ok');
+  } catch (err) {
+    if (statusEl) {
+      statusEl.style.color = 'var(--red)';
+      statusEl.textContent = err.message;
+    }
+    toast('Update download failed: ' + err.message, 'err');
+    if (btn) btn.disabled = false;
+  }
+}
+
+// Auto-check silently 6 seconds after app opens
+setTimeout(() => { checkForAppUpdates(false); }, 6000);

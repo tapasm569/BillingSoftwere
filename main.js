@@ -381,3 +381,102 @@ ipcMain.handle('gst-portal-lookup', async (_evt, { gstin, captcha }) => {
     taxpayerType: json.dty || 'Regular'
   };
 });
+
+function compareSemver(a, b) {
+  const pa = String(a || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+  const pb = String(b || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+function downloadFileWithRedirects(urlStr, destPath, redirectsLeft = 5) {
+  return new Promise((resolve, reject) => {
+    if (redirectsLeft < 0) return reject(new Error('Too many redirects'));
+    const u = new URL(urlStr);
+    const req = https.request({
+      hostname: u.hostname,
+      path: u.pathname + u.search,
+      method: 'GET',
+      headers: { 'User-Agent': 'Retail-POS-Updater' },
+      timeout: 30000
+    }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        return resolve(downloadFileWithRedirects(res.headers.location, destPath, redirectsLeft - 1));
+      }
+      if (res.statusCode >= 400) {
+        res.resume();
+        return reject(new Error('Download failed with HTTP ' + res.statusCode));
+      }
+      const file = fs.createWriteStream(destPath);
+      res.pipe(file);
+      file.on('finish', () => file.close(() => resolve(destPath)));
+      file.on('error', (err) => {
+        try { fs.unlinkSync(destPath); } catch (_) {}
+        reject(err);
+      });
+    });
+    req.on('timeout', () => { req.destroy(); reject(new Error('Download timed out')); });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+ipcMain.handle('get-app-version', () => app.getVersion());
+
+ipcMain.handle('check-app-update', async () => {
+  const currentVersion = app.getVersion();
+  const spMode = isSalespersonBuild();
+  const rel = await getJson('https://api.github.com/repos/tapasm569/BillingSoftwere/releases/latest', {
+    'User-Agent': 'Retail-POS-Updater',
+    'Accept': 'application/vnd.github+json'
+  });
+  const latestVersion = String(rel.tag_name || '').replace(/^v/i, '');
+  const updateAvailable = compareSemver(latestVersion, currentVersion) > 0;
+  const assets = Array.isArray(rel.assets) ? rel.assets : [];
+
+  const matchedAsset = assets.find(a => {
+    const n = String(a.name || '').toLowerCase();
+    if (!n.endsWith('.exe')) return false;
+    return spMode
+      ? (n.includes('salesperson') && n.includes('setup'))
+      : (!n.includes('salesperson') && n.includes('setup'));
+  }) || assets.find(a => {
+    const n = String(a.name || '').toLowerCase();
+    if (!n.endsWith('.exe')) return false;
+    return spMode ? n.includes('salesperson') : !n.includes('salesperson');
+  });
+
+  return {
+    currentVersion,
+    latestVersion,
+    updateAvailable,
+    releaseNotes: String(rel.body || '').slice(0, 600),
+    releaseUrl: rel.html_url || 'https://github.com/tapasm569/BillingSoftwere/releases',
+    downloadUrl: matchedAsset ? matchedAsset.browser_download_url : '',
+    fileName: matchedAsset ? matchedAsset.name : ''
+  };
+});
+
+ipcMain.handle('download-app-update', async (_evt, { downloadUrl, fileName }) => {
+  if (!downloadUrl || !/^https:\/\/(github\.com|objects\.githubusercontent\.com)\//i.test(downloadUrl)) {
+    throw new Error('Invalid update download URL');
+  }
+  const safeName = path.basename(fileName || 'Retail-POS-Update.exe').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const destPath = path.join(app.getPath('downloads'), safeName);
+  await downloadFileWithRedirects(downloadUrl, destPath);
+  const openErr = await shell.openPath(destPath);
+  if (openErr) throw new Error('Downloaded to Downloads folder, but could not auto-launch: ' + openErr);
+  return { ok: true, destPath };
+});
+
+ipcMain.handle('open-external-url', async (_evt, urlStr) => {
+  if (/^https:\/\//i.test(String(urlStr || ''))) {
+    await shell.openExternal(urlStr);
+    return { ok: true };
+  }
+  return { ok: false };
+});
