@@ -2,8 +2,22 @@ let acMatches = [];
 let acIdx = 0;
 
 function goPos() { st.shell = 'pos'; render(); focusScan(); }
-function goOffice(page) { st.shell = 'office'; st.officePage = page; render(); }
+function goOffice(page) {
+  if (isSalespersonMode()) {
+    st.shell = 'pos';
+    if (typeof render === 'function') render();
+    return toast('Sales-only mode: Back Office & admin options are restricted', 'warn');
+  }
+  st.shell = 'office';
+  st.officePage = page;
+  render();
+}
 function goPosSessions() {
+  if (isSalespersonMode()) {
+    st.shell = 'pos';
+    if (typeof render === 'function') render();
+    return toast('Sales-only mode: session management is restricted', 'warn');
+  }
   st.shell = 'pos';
   let tab = st.posTabs.find(t => t.type === 'sessions');
   if (!tab) { tab = { id: 'pt-ses', type: 'sessions', title: 'Sessions' }; st.posTabs.push(tab); }
@@ -714,7 +728,7 @@ function printReceiptArea() {
 function openCustPicker() {
   openModal('Select Customer [F9]', `<div style="display:flex;flex-direction:column;gap:6px;max-height:290px;overflow-y:auto">${st.customers.map(c=>`<div style="padding:8px;border:1px solid var(--border);border-radius:4px;cursor:pointer;display:flex;justify-content:space-between" onclick="activePosTab().customerId='${c.id}';activePosTab().redeemPoints=0;activePosTab().useCredits=0;closeModal();render()"><div><b style="color:var(--blue)">${esc(c.name)}</b><div style="font-size:11px;color:var(--muted)">${esc(c.phone||'')} • Credits: ${fmt(c.credits)} • Pts: ${c.loyalty||0}</div></div><span>Due: ${fmtRs(c.receivables)}</span></div>`).join('')}</div>`, `<button class="btn-blue" onclick="openCustModal(null,true)">+ New Customer</button><button class="btn-line" onclick="closeModal()">Close</button>`);
 }
-function openPriceListPicker() {
+function openPriceListPicker() { if (isSalespersonMode()) return toast("Restricted in Salesperson mode", "warn");
   openModal('Select Price List', (st.priceLists || []).map(p=>`<button class="btn-line" style="justify-content:space-between" onclick="applyPriceListToPos('${p.id}')"><span>${esc(p.name)}</span><span>${p.pct?`${p.mode==='discount'?'-':'+'}${p.pct}%`:'Base'}</span></button>`).join(''), `<button class="btn-line" onclick="closeModal()">Close</button>`);
 }
 function applyPriceListToPos(plId) {
@@ -727,7 +741,7 @@ function applyPriceListToPos(plId) {
 }
 function openDeliveryPicker() { openModal('Delivery Options', `<select id="dp-m"><option>In-Store Pickup</option><option>Home Delivery</option></select>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="activePosTab().deliveryMode=document.getElementById('dp-m').value;closeModal();render()">Save</button>`); }
 function openSalespersonPicker() { openModal('Salesperson', `<div class="fg"><label>Salesperson Name</label><input id="sp-n" value="${esc(activePosTab().salesperson || st.store.cashier)}"></div>`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="activePosTab().salesperson=document.getElementById('sp-n').value.trim();closeModal();render()">Save</button>`); }
-function openBillDiscModal() {
+function openBillDiscModal() { if (isSalespersonMode()) return toast("Restricted in Salesperson mode", "warn");
   openModal('Bill Discount % (0 - 100)', `<input id="bd-p" type="number" min="0" max="100" step="0.1" value="${activePosTab().billDiscPct}">`, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="const v=parseFloat(document.getElementById('bd-p').value)||0;if(v<0||v>100)return toast('0 to 100% only','err');activePosTab().billDiscPct=v;closeModal();render()">Apply</button>`);
 }
 function openRedeemModal() {
@@ -740,7 +754,7 @@ function openRedeemModal() {
   `, `<button class="btn-line" onclick="closeModal()">Cancel</button><button class="btn-blue" onclick="const c=getCust(activePosTab().customerId);activePosTab().useCredits=Math.min(c.credits,Math.max(0,parseFloat(document.getElementById('rd-cr').value)||0));activePosTab().redeemPoints=Math.min(c.loyalty||0,Math.max(0,parseFloat(document.getElementById('rd-pt').value)||0));closeModal();render()">Apply</button>`);
 }
 function openTaxDetails() { const c = calcCart(activePosTab()); openModal('GST Split', `<div class="s-row"><span>Taxable Value</span><b>${fmt(c.subTotal)}</b></div>${c.interState?`<div class="s-row"><span>IGST</span><b>${fmt(c.igst)}</b></div>`:`<div class="s-row"><span>CGST</span><b>${fmt(c.cgst)}</b></div><div class="s-row"><span>SGST</span><b>${fmt(c.sgst)}</b></div>`}`, `<button class="btn-blue" onclick="closeModal()">Close</button>`); }
-function openHoldModal() { openModal('Held Carts', st.heldCarts.length ? st.heldCarts.map((h,i)=>`<div style="display:flex;justify-content:space-between;padding:8px;border:1px solid var(--border);border-radius:4px"><span><b>${h.id}</b> — ${fmt(h.total)}</span><button class="btn-blue" onclick="const x=st.heldCarts.splice(${i},1)[0];st.shell='pos';Object.assign(activePosTab(),x.snap,{id:activePosTab().id,title:activePosTab().title});closeModal();render()">Recall</button></div>`).join('') : 'No held carts.', `<button class="btn-line" onclick="closeModal()">Close</button>`); }
+function openHoldModal() { if (isSalespersonMode()) return toast("Restricted in Salesperson mode", "warn"); openModal('Held Carts', st.heldCarts.length ? st.heldCarts.map((h,i)=>`<div style="display:flex;justify-content:space-between;padding:8px;border:1px solid var(--border);border-radius:4px"><span><b>${h.id}</b> — ${fmt(h.total)}</span><button class="btn-blue" onclick="const x=st.heldCarts.splice(${i},1)[0];st.shell='pos';Object.assign(activePosTab(),x.snap,{id:activePosTab().id,title:activePosTab().title});closeModal();render()">Recall</button></div>`).join('') : 'No held carts.', `<button class="btn-line" onclick="closeModal()">Close</button>`); }
 function openSOModal() {
   const openSOs = st.salesOrders.filter(s => s.status !== 'Invoiced');
   openModal('Load Sales Order into POS', openSOs.length ? openSOs.map(s=>`<div style="display:flex;justify-content:space-between;padding:8px;border:1px solid var(--border);border-radius:4px"><span><b>${s.id}</b> — ${esc(getCust(s.customerId).name)}</span><button class="btn-blue" onclick="loadSOIntoPos('${s.id}')">Load</button></div>`).join('') : 'No open sales orders.', `<button class="btn-line" onclick="closeModal()">Close</button>`);

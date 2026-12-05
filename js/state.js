@@ -6,7 +6,7 @@ const LOCAL_API_KEY = 'retail_pos_gst_apikey_local';
 
 let IS_SALESPERSON_APP = new URLSearchParams(window.location.search).get('app') === 'salesperson';
 let currentUser = null;
-let activeSalesperson = null;
+let activeSalesperson = null; saveSpSession(null);
 let pinLocked = false;
 let syncLabel = 'Offline (Local)';
 let syncState = 'warn';
@@ -462,7 +462,10 @@ function processRestoreBackup() {
 }
 
 function isSalespersonMode() {
-  return Boolean(IS_SALESPERSON_APP || (activeSalesperson && activeSalesperson.username));
+  const sp = (typeof activeSalesperson !== 'undefined' && activeSalesperson && activeSalesperson.username)
+    ? activeSalesperson
+    : loadSpSession();
+  return Boolean((typeof IS_SALESPERSON_APP !== 'undefined' && IS_SALESPERSON_APP) || (sp && sp.username));
 }
 
 function applyAuthModeUI() {
@@ -530,7 +533,7 @@ function loginAsSalesperson() {
     try { localStorage.setItem(LINKED_STORE_KEY, storeCodeInp); } catch (_) {}
     currentUser = { uid: storeCodeInp, email: '', displayName: userInp, photoURL: '' };
     st = loadLocal(storeCodeInp);
-    activeSalesperson = { id: 'SP-LINK', name: userInp, username: userInp };
+    activeSalesperson = { id: 'SP-LINK', name: userInp, username: userInp }; saveSpSession(activeSalesperson);
     st.shell = 'pos';
     if (activePosTab().type === 'invoice') activePosTab().salesperson = userInp;
     document.getElementById('auth-screen').classList.add('hidden');
@@ -551,7 +554,7 @@ function loginAsSalesperson() {
     currentUser = { uid: res.uid, email: currentUser?.email || '', displayName: res.sp.name, photoURL: '' };
     st = res.stateObj;
   }
-  activeSalesperson = { id: res.sp.id, name: res.sp.name, username: res.sp.username };
+  activeSalesperson = { id: res.sp.id, name: res.sp.name, username: res.sp.username }; saveSpSession(activeSalesperson);
   st.shell = 'pos';
   if (activePosTab().type === 'invoice') activePosTab().salesperson = res.sp.name;
   document.getElementById('auth-screen').classList.add('hidden');
@@ -563,7 +566,7 @@ function loginAsSalesperson() {
 }
 
 function logoutSalespersonToLogin() {
-  activeSalesperson = null;
+  activeSalesperson = null; saveSpSession(null);
   const passEl = document.getElementById('sp-login-pass');
   if (passEl) passEl.value = '';
   document.getElementById('auth-screen').classList.remove('hidden');
@@ -880,3 +883,34 @@ async function startAppUpdateDownload() {
 
 // Auto-check silently 6 seconds after app opens
 setTimeout(() => { checkForAppUpdates(false); }, 6000);
+
+const SP_SESSION_KEY_V2 = 'retail_pos_sp_session_v2';
+
+function saveSpSession(sp) {
+  try {
+    if (sp && sp.username) {
+      sessionStorage.setItem(SP_SESSION_KEY_V2, JSON.stringify(sp));
+      localStorage.setItem(SP_SESSION_KEY_V2, JSON.stringify(sp));
+    } else {
+      sessionStorage.removeItem(SP_SESSION_KEY_V2);
+      localStorage.removeItem(SP_SESSION_KEY_V2);
+    }
+  } catch (_) {}
+}
+
+function loadSpSession() {
+  if (typeof activeSalesperson !== 'undefined' && activeSalesperson && activeSalesperson.username) {
+    return activeSalesperson;
+  }
+  try {
+    const raw = sessionStorage.getItem(SP_SESSION_KEY_V2) || localStorage.getItem(SP_SESSION_KEY_V2);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.username) {
+        activeSalesperson = parsed;
+        return parsed;
+      }
+    }
+  } catch (_) {}
+  return null;
+}
