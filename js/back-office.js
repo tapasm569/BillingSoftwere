@@ -56,9 +56,7 @@ function renderOfficeShell(root) {
   <div class="office-shell">
     <nav class="o-rail">
       <button class="o-rail-btn" onclick="st.sidebarCollapsed=!st.sidebarCollapsed;render()" title="Toggle Menu"><svg viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></button>
-      <button class="o-store-circle" onclick="goOffice('dashboard')" title="${esc(st.store.name || 'Retail POS')}">${storeInitials()}</button>
-        <button type="button" class="o-store-circle ${p==='reports'&&st.officeReport==='GST Report (CA)'?'active':''}" onclick="st.officeReport='GST Report (CA)';goOffice('reports')"><span>GST Report (CA)</span></button>
-        <button type="button" class="o-store-circle" onclick="openZohoMigrationModal()"><span>Zoho POS Migration</span></button>
+      <button class="o-store-circle" onclick="goOffice('dashboard')" title="${esc(st.store.name || 'Retail POS')}">${storeInitials()}</button></button>
       <button class="o-rail-btn" onclick="goPos()" title="POS Counter"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></button>
       <button class="o-rail-btn ${p==='reports'?'active':''}" onclick="goOffice('reports')" title="Reports"><svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></button>
       <div style="flex:1"></div>
@@ -72,6 +70,8 @@ function renderOfficeShell(root) {
       ${p === 'reports' ? renderReportsSidebar() : `
         <div class="o-org-row"><span>${esc(st.store.name || 'My Store')}</span></div>
         <button class="o-nav-item ${p==='dashboard'?'active':''}" onclick="goOffice('dashboard')"><span>Dashboard</span></button>
+        <button type="button" class="o-nav-item ${p==='reports'&&st.officeReport==='GST Report (CA)'?'active':''}" onclick="st.officeReport='GST Report (CA)';goOffice('reports')">GST Report (CA)</button>
+        <button type="button" class="o-nav-item" onclick="openZohoMigrationModal()">Zoho POS Migration</button>
         <button class="o-nav-sec" onclick="st.navOpen.inventory=!st.navOpen.inventory;render()"><span>Inventory</span><span>${n.inventory?'v':'>'}</span></button>
         <div class="o-sub-wrap ${n.inventory?'':'closed'}">
           <button class="o-sub-item ${p==='items'?'active':''}" onclick="goOffice('items')"><span>Items</span><span class="o-plus" onclick="event.stopPropagation();openItemModal()">+</span></button>
