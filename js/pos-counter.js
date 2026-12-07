@@ -363,7 +363,11 @@ function submitPartialDueSale(total) {
     if (it) {
       it.stock = +(it.stock - l.qty).toFixed(2);
       if (!st.store.allowNegativeStock && it.stock < 0) it.stock = 0;
-      dirtyHints.push(['items', it.id]);
+      if (window.fbBridge?.adjustStockAtomic && currentUser?.uid) {
+        window.fbBridge.adjustStockAtomic(currentUser.uid, it.id, -Number(l.qty));
+      } else {
+        dirtyHints.push(['items', it.id]);
+      }
     }
   });
 
@@ -539,7 +543,11 @@ function finalizeSale(payments, status) {
     if (it) {
       it.stock = +(it.stock - l.qty).toFixed(2);
       if (!st.store.allowNegativeStock && it.stock < 0) it.stock = 0;
-      dirtyHints.push(['items', it.id]);
+      if (window.fbBridge?.adjustStockAtomic && currentUser?.uid) {
+        window.fbBridge.adjustStockAtomic(currentUser.uid, it.id, -Number(l.qty));
+      } else {
+        dirtyHints.push(['items', it.id]);
+      }
     }
   });
 
@@ -609,7 +617,11 @@ function processSalesReturn(invId) {
     if (rq > 0) {
       l.returnedQty = +(prevRet + rq).toFixed(3);
       const it = getItem(l.itemId);
-      if (it) { it.stock = +(it.stock + rq).toFixed(2); dirtyHints.push(['items', it.id]); }
+      if (it) {
+        it.stock = +(it.stock + rq).toFixed(2);
+        if (window.fbBridge?.adjustStockAtomic && currentUser?.uid) window.fbBridge.adjustStockAtomic(currentUser.uid, it.id, Number(rq));
+        else dirtyHints.push(['items', it.id]);
+      }
       const unitEff = (l.rate * (1 - (l.discPct || 0) / 100)) * (1 + (l.taxRate || 0) / 100);
       const lineRefund = +(rq * unitEff).toFixed(2);
       refundAmt += lineRefund;

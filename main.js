@@ -300,6 +300,14 @@ ipcMain.handle('save-backup', async (_evt, jsonText) => {
     await fs.promises.mkdir(dir, { recursive: true });
     const day = new Date().toISOString().slice(0, 10);
     await fs.promises.writeFile(path.join(dir, `retail-pos-${day}.json`), String(jsonText), 'utf8');
+    // Keep only the latest 30 daily backups
+    const files = (await fs.promises.readdir(dir))
+      .filter(f => f.startsWith('retail-pos-') && f.endsWith('.json'))
+      .sort()
+      .reverse();
+    for (const oldFile of files.slice(30)) {
+      await fs.promises.unlink(path.join(dir, oldFile)).catch(() => {});
+    }
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e.message };

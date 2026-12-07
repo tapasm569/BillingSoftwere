@@ -164,6 +164,7 @@ function markDeleted(collectionName, id) {
 function save(dirtyHints = []) {
   if (!currentUser) return;
   dirtyHints.forEach(([col, id]) => markDirty(col, id));
+  if (Array.isArray(st.salespersons)) st.salespersons.forEach(x => { if (x && "password" in x) delete x.password; });
   const serialized = JSON.stringify(st);
 
   try { localStorage.setItem(localKey(currentUser.uid), serialized); } catch (e) {}
@@ -201,6 +202,7 @@ async function flushDirtyToCloud(forceAll = false) {
   try {
     await window.fbBridge.syncRecords(currentUser.uid, st, dirtyRecords, deletedRecords, CLIENT_ID);
     dirtyRecords.clear();
+    deletedRecords.length = 0;
     cloudHasPending = false;
     refreshSyncBadge();
   } catch (err) {
@@ -517,52 +519,39 @@ function findStoreWithSalesperson(username, password, storeCodeOverride = '') {
   return null;
 }
 
-function loginAsSalesperson() {
+async function loginAsSalesperson() {
   const storeCodeInp = (document.getElementById('sp-login-store')?.value || '').trim() || (localStorage.getItem(LINKED_STORE_KEY) || '').trim();
   const userInp = (document.getElementById('sp-login-user')?.value || '').trim();
   const passInp = document.getElementById('sp-login-pass')?.value || '';
   const msg = document.getElementById('auth-status-msg');
 
-  if (!userInp || !passInp) {
-    if (msg) { msg.textContent = 'Enter Salesperson Login ID and Password.'; msg.style.color = 'var(--red)'; }
-    return toast('Enter Salesperson ID and Password', 'err');
+  if (!storeCodeInp || !userInp || !passInp) {
+    if (msg) { msg.textContent = 'Enter Store Link Code, Login ID, and Password.'; msg.style.color = 'var(--red)'; }
+    return toast('Store Link Code, Login ID, and Password are required', 'err');
   }
-
-  const res = findStoreWithSalesperson(userInp, passInp, storeCodeInp);
-  if (!res && storeCodeInp) {
+  try {
+    if (msg) { msg.textContent = 'Verifying secured staff login...'; msg.style.color = 'var(--muted)'; }
+    const { user, staff } = await window.fbBridge.signInSalesperson(storeCodeInp, userInp, passInp);
     try { localStorage.setItem(LINKED_STORE_KEY, storeCodeInp); } catch (_) {}
-    currentUser = { uid: storeCodeInp, email: '', displayName: userInp, photoURL: '' };
+    currentUser = { uid: storeCodeInp, email: user.email || '', displayName: staff.name || userInp, photoURL: '' };
     st = loadLocal(storeCodeInp);
-    activeSalesperson = { id: 'SP-LINK', name: userInp, username: userInp }; saveSpSession(activeSalesperson);
+    activeSalesperson = { id: staff.staffUid || user.uid, staffUid: user.uid, name: staff.name || userInp, username: staff.username || userInp };
+    if (typeof saveSpSession === 'function') saveSpSession(activeSalesperson);
+    cloudAuthVerified = true;
     st.shell = 'pos';
-    if (activePosTab().type === 'invoice') activePosTab().salesperson = userInp;
+    if (activePosTab().type === 'invoice') activePosTab().salesperson = activeSalesperson.name;
     document.getElementById('auth-screen').classList.add('hidden');
     document.getElementById('setup-screen').classList.add('hidden');
+    refreshSyncBadge();
     render();
-    if (window.subscribeStoreForUid) window.subscribeStoreForUid(storeCodeInp);
+    if (window.subscribeStoreForUid) window.subscribeStoreForUid(storeCodeInp, true);
     focusScan();
-    return toast('Linked to Store & Logged in as ' + userInp, 'ok');
+    toast('Signed in as ' + activeSalesperson.name, 'ok');
+  } catch (err) {
+    const errText = err?.message || 'Invalid credentials or account disabled.';
+    if (msg) { msg.textContent = errText; msg.style.color = 'var(--red)'; }
+    toast(errText, 'err');
   }
-
-  if (!res) {
-    if (msg) { msg.textContent = 'Invalid credentials or enter Store Link Code first.'; msg.style.color = 'var(--red)'; }
-    return toast('Invalid salesperson credentials', 'err');
-  }
-
-  if (res.uid) {
-    try { localStorage.setItem(LINKED_STORE_KEY, res.uid); } catch (_) {}
-    currentUser = { uid: res.uid, email: currentUser?.email || '', displayName: res.sp.name, photoURL: '' };
-    st = res.stateObj;
-  }
-  activeSalesperson = { id: res.sp.id, name: res.sp.name, username: res.sp.username }; saveSpSession(activeSalesperson);
-  st.shell = 'pos';
-  if (activePosTab().type === 'invoice') activePosTab().salesperson = res.sp.name;
-  document.getElementById('auth-screen').classList.add('hidden');
-  document.getElementById('setup-screen').classList.add('hidden');
-  render();
-  if (res.uid && window.subscribeStoreForUid) window.subscribeStoreForUid(res.uid);
-  focusScan();
-  toast('Logged in as Salesperson: ' + res.sp.name, 'ok');
 }
 
 function logoutSalespersonToLogin() {

@@ -815,7 +815,7 @@ function renderSettingsPage(main) {
         <table class="o-tbl" style="background:#fff;border:1px solid var(--border)">
           <thead><tr><th>Name</th><th>Login ID</th><th>Password</th><th>Status</th><th class="tr-r">Actions</th></tr></thead>
           <tbody>
-            ${(st.salespersons||[]).map((sp, idx) => `<tr><td><b>${esc(sp.name)}</b></td><td><code>${esc(sp.username)}</code></td><td><code>${esc(sp.password)}</code></td><td><span class="pill ${sp.active!==false?'active':'inactive'}">${sp.active!==false?'Active':'Disabled'}</span></td><td class="tr-r"><button type="button" class="btn-line" style="padding:3px 7px;font-size:11px" onclick="toggleSalespersonActive(${idx})">${sp.active!==false?'Disable':'Enable'}</button> <button type="button" class="btn-red" style="padding:3px 7px;font-size:11px" onclick="removeSalesperson(${idx})">Delete</button></td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:12px">No salesperson logins created yet.</td></tr>'}
+            ${(st.salespersons||[]).map((sp, idx) => `<tr><td><b>${esc(sp.name)}</b></td><td><code>${esc(sp.username)}</code></td><td><span style="color:var(--muted);font-size:11.5px">•••••••• (Secured)</span></td><td><span class="pill ${sp.active!==false?'active':'inactive'}">${sp.active!==false?'Active':'Disabled'}</span></td><td class="tr-r"><button type="button" class="btn-line" style="padding:3px 7px;font-size:11px" onclick="toggleSalespersonActive(${idx})">${sp.active!==false?'Disable':'Enable'}</button> <button type="button" class="btn-red" style="padding:3px 7px;font-size:11px" onclick="removeSalesperson(${idx})">Delete</button></td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:12px">No salesperson logins created yet.</td></tr>'}
           </tbody>
         </table>
       </div>
@@ -930,42 +930,72 @@ document.addEventListener('keydown', e => {
 });
 
 function openAddSalespersonModal() {
-  openModal('Create Salesperson Login', `
+  openModal('Create Salesperson Login (Secured)', `
     <div class="fg-2">
       <div class="fg"><label>Salesperson Name *</label><input id="sp-new-name" placeholder="e.g. Rahul Das"></div>
       <div class="fg"><label>Login ID / Username *</label><input id="sp-new-user" placeholder="e.g. sales1"></div>
-      <div class="fg s2"><label>Password *</label><input id="sp-new-pass" type="text" placeholder="Set password for salesperson"></div>
+      <div class="fg s2"><label>Password (min 6 characters) *</label><input id="sp-new-pass" type="password" placeholder="At least 6 characters"></div>
     </div>
-  `, `<button type="button" class="btn-line" onclick="closeModal()">Cancel</button><button type="button" class="btn-blue" onclick="saveNewSalesperson()">Create Login</button>`);
+  `, `<button type="button" class="btn-line" onclick="closeModal()">Cancel</button><button type="button" class="btn-blue" onclick="saveNewSalesperson()">Create Secured Login</button>`);
 }
 
-function saveNewSalesperson() {
+async function saveNewSalesperson() {
   const name = document.getElementById('sp-new-name')?.value.trim();
   const username = document.getElementById('sp-new-user')?.value.trim();
   const password = document.getElementById('sp-new-pass')?.value || '';
   if (!name || !username || !password) return toast('Name, Login ID, and Password are required', 'err');
+  if (password.length < 6) return toast('Password must be at least 6 characters for Firebase security', 'err');
   st.salespersons = st.salespersons || [];
   if (st.salespersons.some(x => String(x.username).toLowerCase() === username.toLowerCase())) {
     return toast('Login ID already exists', 'err');
   }
-  st.salespersons.push({ id: genDocId('SP-'), name, username, password, active: true });
-  st.store._updatedAt = Date.now();
-  closeModal();
-  render([['settings', 'main']]);
-  toast('Salesperson login created', 'ok');
+  try {
+    toast('Creating secured Firebase Auth login...', 'ok');
+    const staffRec = await window.fbBridge.createStaffAccount(currentUser?.uid, { name, username, password });
+    st.salespersons.push({
+      id: staffRec.staffUid,
+      staffUid: staffRec.staffUid,
+      name: staffRec.name,
+      username: staffRec.username,
+      email: staffRec.email,
+      active: true
+    });
+    closeModal();
+    render();
+    toast('Secured salesperson login created', 'ok');
+  } catch (err) {
+    toast('Failed to create login: ' + (err?.message || err), 'err');
+  }
 }
 
-function toggleSalespersonActive(idx) {
-  if (!st.salespersons?.[idx]) return;
-  st.salespersons[idx].active = st.salespersons[idx].active === false ? true : false;
-  st.store._updatedAt = Date.now();
-  render([['settings', 'main']]);
+async function toggleSalespersonActive(idx) {
+  const sp = st.salespersons?.[idx];
+  if (!sp) return;
+  const nextActive = sp.active === false ? true : false;
+  sp.active = nextActive;
+  try {
+    if (sp.staffUid && window.fbBridge?.setStaffActive) {
+      await window.fbBridge.setStaffActive(currentUser?.uid, sp.staffUid, nextActive);
+    }
+    render();
+    toast(nextActive ? 'Salesperson enabled' : 'Salesperson disabled on server', 'ok');
+  } catch (err) {
+    toast('Update failed: ' + (err?.message || err), 'err');
+  }
 }
 
-function removeSalesperson(idx) {
-  if (!st.salespersons?.[idx]) return;
-  if (!confirm('Remove this salesperson login?')) return;
-  st.salespersons.splice(idx, 1);
-  st.store._updatedAt = Date.now();
-  render([['settings', 'main']]);
+async function removeSalesperson(idx) {
+  const sp = st.salespersons?.[idx];
+  if (!sp) return;
+  if (!confirm('Remove this salesperson login? They will immediately lose Firestore access.')) return;
+  try {
+    if (sp.staffUid && window.fbBridge?.deleteStaffAccount) {
+      await window.fbBridge.deleteStaffAccount(currentUser?.uid, sp.staffUid);
+    }
+    st.salespersons.splice(idx, 1);
+    render();
+    toast('Salesperson removed', 'ok');
+  } catch (err) {
+    toast('Delete failed: ' + (err?.message || err), 'err');
+  }
 }
