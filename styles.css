@@ -341,3 +341,15 @@ table.o-tbl tbody tr:hover { background: var(--hover); }
 .rank-top { display: flex; justify-content: space-between; font-size: 12px; }
 .rank-track { height: 7px; background: var(--bg-btn); border-radius: 4px; overflow: hidden; }
 .rank-bar { height: 100%; background: var(--blue); border-radius: 4px; }
+
+/* sp-mode-hide */
+body.sp-mode [onclick*="goOffice("],
+body.sp-mode [onclick*="goPosSessions("],
+body.sp-mode [onclick*="holdActiveCart("],
+body.sp-mode [onclick*="openHoldModal("],
+body.sp-mode [onclick*="openPriceListPicker("],
+body.sp-mode [onclick*="openBillDiscModal("],
+body.sp-mode [onclick*="openZohoMigrationModal("],
+body.sp-mode [onclick*="checkForAppUpdates("] {
+  display: none !important;
+}

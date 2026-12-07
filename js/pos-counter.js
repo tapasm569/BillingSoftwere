@@ -106,6 +106,7 @@ function calcCart(tab) {
 }
 
 function render(dirtyHints = []) {
+  document.body.classList.toggle('sp-mode', typeof isSalespersonMode === 'function' && isSalespersonMode());
   const root = document.getElementById('root');
   if (st.shell === 'pos') renderPosShell(root);
   else renderOfficeShell(root);
@@ -129,10 +130,10 @@ function renderPosShell(root) {
       </div>
       <div class="pos-right-tools">
         <button id="sync-chip-el" class="sync-chip ${syncState==='ok'?'':syncState}" onclick="openAccountModal()"><span class="dot"></span><span>${esc(syncLabel)}</span></button>
-        <button class="pos-pill-switch" onclick="goOffice('duetracker')">Due Tracker${totalDueCount ? ` (${totalDueCount})` : ''}</button>
-        <button class="pos-pill-switch" onclick="goOffice('items')">Back Office</button>
+        ${!spMode ? `<button class="pos-pill-switch" onclick="goOffice('duetracker')">Due Tracker${totalDueCount ? ` (${totalDueCount})` : ''}</button>` : ''}
+        ${!spMode ? `<button class="pos-pill-switch" onclick="goOffice('items')">Back Office</button>` : ''}
         <button class="ico-btn" onclick="goPosSessions()" title="Sessions"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg></button>
-        <button class="ico-btn" onclick="goOffice('settings')" title="Preferences"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+        ${!spMode ? `<button class="ico-btn" onclick="goOffice('settings')" title="Preferences"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>` : ''}
         ${!spMode ? `<div class="avatar" onclick="openAccountModal()" title="${esc(currentUser?.email || '')}">${avatarHtml()}</div>` : ''}
       </div>
     </header>
